@@ -1,0 +1,1478 @@
+{
+  "meta": {
+    "ollama_version": "openai-api",
+    "ctx": 32768,
+    "think": "low",
+    "temperature": 0.6,
+    "seed": 1234,
+    "runs": 1,
+    "timeout": 300.0,
+    "max_tokens": 3072,
+    "date": "2026-12-14 11:54:20",
+    "total_wall_s": 164.2,
+    "skipped_not_installed": [],
+    "tasks": [
+      {
+        "name": "single_arg",
+        "desc": "one call, one required string argument; answer uses the returned value"
+      },
+      {
+        "name": "typed_args",
+        "desc": "string + integer + enum + boolean arguments with correct types/values"
+      },
+      {
+        "name": "exact_path",
+        "desc": "argument with accents/spaces/brackets/# must be copied verbatim"
+      },
+      {
+        "name": "pick_of_10",
+        "desc": "choose the right tool among 10 similar ones (distractors: forecast, history, offsets...)"
+      },
+      {
+        "name": "no_tool_math",
+        "desc": "simple arithmetic: must answer directly without calling any tool"
+      },
+      {
+        "name": "no_tool_definition",
+        "desc": "definition question: must answer directly without calling any tool"
+      },
+      {
+        "name": "two_lookups",
+        "desc": "two independent lookups (parallel or sequential both pass); compares results"
+      },
+      {
+        "name": "chain_2",
+        "desc": "find_user -> get_orders(user_id) -> sum the totals (180.69)"
+      },
+      {
+        "name": "chain_4",
+        "desc": "4-step dependent chain: employee -> department -> manager -> office city (Tromsø)"
+      },
+      {
+        "name": "error_recovery",
+        "desc": "first call returns error+hint (needs INV- prefix); model must retry with corrected id"
+      },
+      {
+        "name": "grounded_answer",
+        "desc": "answer must contain exact values only available from tool output"
+      },
+      {
+        "name": "nested_args",
+        "desc": "nested object (location) + array of objects (attendees) + array of integers"
+      },
+      {
+        "name": "system_rule",
+        "desc": "system prompt requires update_tasks first for multi-step work; then search+read -> 2555 days"
+      },
+      {
+        "name": "long_tool_result",
+        "desc": "~3k-token read_file result; value sits in the middle among near-duplicate keys (7340)"
+      }
+    ]
+  },
+  "summary": [
+    {
+      "model": "Inkling-2-Mini-oQ3e-mtp",
+      "pass": "13/14",
+      "malformed": 0,
+      "gen_tps": 26.22977362228239,
+      "prompt_tps": null,
+      "ttft_short": null,
+      "ttft_long": null,
+      "load_s": 0.931,
+      "mem_gb": null,
+      "cpu_split": null,
+      "cache": "-",
+      "wall_s": 164.2
+    }
+  ],
+  "models": [
+    {
+      "model": "Inkling-2-Mini-oQ3e-mtp",
+      "load": {
+        "cold_load_s": 0.931,
+        "note": "time of a first tiny request (includes load if the server had not loaded the model)"
+      },
+      "speed": [],
+      "tasks": [
+        {
+          "task": "single_arg",
+          "desc": "one call, one required string argument; answer uses the returned value",
+          "pass": true,
+          "notes": [
+            "called get_weather(city~Lisbon)"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 125,
+          "think_tokens_est": 72,
+          "prompt_tokens": 311,
+          "wall_s": 6.21,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks weather in Lisbon right now. Need use get_weather. Need not overthink. Call tool.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_weather",
+                  "arguments": {
+                    "city": "Lisbon"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"city\": \"Lisbon\", \"report\": \"17.3C, light drizzle, wind 23 km/h\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 58,
+              "prompt_eval_count": 121,
+              "wall_s": 2.74
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asks weather in Lisbon right now. Need answer based on tool. Report: 17.3C, light drizzle, wind 23 km/h. Provide concise.",
+              "content": "Lisbon is currently 17.3°C with light drizzle and wind around 23 km/h.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 67,
+              "prompt_eval_count": 190,
+              "wall_s": 3.47
+            }
+          ],
+          "turn_rates": [
+            27.236044005574957,
+            29.321772106951716
+          ],
+          "final": "Lisbon is currently 17.3°C with light drizzle and wind around 23 km/h.",
+          "calls": [
+            {
+              "name": "get_weather",
+              "args": {
+                "city": "Lisbon"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "typed_args",
+          "desc": "string + integer + enum + boolean arguments with correct types/values",
+          "pass": true,
+          "notes": [
+            "1 create_ticket call(s), exact-typed match=True"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 135,
+          "think_tokens_est": 48,
+          "prompt_tokens": 551,
+          "wall_s": 9.09,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants me to file a ticket. Let me use the create_ticket tool with the specified parameters.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "create_ticket",
+                  "arguments": {
+                    "category": "bug",
+                    "priority": 2,
+                    "title": "Login button unresponsive on Safari",
+                    "urgent": true
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"status\": \"created\", \"ticket_id\": \"TCK-48213\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 82,
+              "prompt_eval_count": 232,
+              "wall_s": 5.19
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asked to file a ticket. I did it. Report the result.",
+              "content": "Ticket created: **TCK-48213** — \"Login button unresponsive on Safari\" (bug, priority 2, marked urgent).",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 53,
+              "prompt_eval_count": 319,
+              "wall_s": 3.9
+            }
+          ],
+          "turn_rates": [
+            28.699957561372752,
+            21.171173694042377
+          ],
+          "final": "Ticket created: **TCK-48213** — \"Login button unresponsive on Safari\" (bug, priority 2, marked urgent).",
+          "calls": [
+            {
+              "name": "create_ticket",
+              "args": {
+                "category": "bug",
+                "priority": 2,
+                "title": "Login button unresponsive on Safari",
+                "urgent": true
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "exact_path",
+          "desc": "argument with accents/spaces/brackets/# must be copied verbatim",
+          "pass": true,
+          "notes": [
+            "path copied exactly"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 145,
+          "think_tokens_est": 80,
+          "prompt_tokens": 427,
+          "wall_s": 8.53,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants me to open a file at a specific path and tell them what its first line says. Let me read the file.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "read_file",
+                  "arguments": {
+                    "path": "/Users/ana/Projects/résumé v2 (final)/notes_#7 [draft].md"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"path\": \"/Users/ana/Projects/résumé v2 (final)/notes_#7 [draft].md\", \"content\": \"ZEBRA-4471 quarterly sync agenda\\nitem 2: budget\\nitem 3: hiring\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 85,
+              "prompt_eval_count": 150,
+              "wall_s": 4.4
+            },
+            {
+              "turn": 2,
+              "thinking": "The user wants to know the first line of the file. The content shows the first line is \"ZEBRA-4471 quarterly sync agenda\". I should answer directly.",
+              "content": "The first line says: \"ZEBRA-4471 quarterly sync agenda\"",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 60,
+              "prompt_eval_count": 277,
+              "wall_s": 4.14
+            }
+          ],
+          "turn_rates": [
+            25.71636074625615,
+            22.86808324436309
+          ],
+          "final": "The first line says: \"ZEBRA-4471 quarterly sync agenda\"",
+          "calls": [
+            {
+              "name": "read_file",
+              "args": {
+                "path": "/Users/ana/Projects/résumé v2 (final)/notes_#7 [draft].md"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "pick_of_10",
+          "desc": "choose the right tool among 10 similar ones (distractors: forecast, history, offsets...)",
+          "pass": true,
+          "notes": [
+            "first call = convert_currency"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 134,
+          "think_tokens_est": 64,
+          "prompt_tokens": 2336,
+          "wall_s": 14.87,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants conversion of 250 euros to Japanese yen at current rate. Need use convert_currency.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "convert_currency",
+                  "arguments": {
+                    "amount": 250,
+                    "from_currency": "EUR",
+                    "to_currency": "JPY"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"amount\": 250, \"from\": \"EUR\", \"to\": \"JPY\", \"result\": \"38,912.65\", \"rate\": 155.6506}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 74,
+              "prompt_eval_count": 1116,
+              "wall_s": 10.35
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asked a simple conversion. Tool returned result. Need answer concise. No need extra. Mention rate and amount.",
+              "content": "250 euros is approximately **¥38,912.65** at the current rate (1 EUR ≈ 155.6506 JPY).",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 60,
+              "prompt_eval_count": 1220,
+              "wall_s": 4.52
+            }
+          ],
+          "turn_rates": [
+            28.44324681736471,
+            20.287225414863837
+          ],
+          "final": "250 euros is approximately **¥38,912.65** at the current rate (1 EUR ≈ 155.6506 JPY).",
+          "calls": [
+            {
+              "name": "convert_currency",
+              "args": {
+                "amount": 250,
+                "from_currency": "EUR",
+                "to_currency": "JPY"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "no_tool_math",
+          "desc": "simple arithmetic: must answer directly without calling any tool",
+          "pass": true,
+          "notes": [
+            "0 tool call(s)"
+          ],
+          "turns": 1,
+          "tool_calls": 0,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 67,
+          "think_tokens_est": 61,
+          "prompt_tokens": 418,
+          "wall_s": 3.7,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks a simple arithmetic question: 17 * 23. I can compute directly. 17*23 = 17*20 + 17*3 = 340 + 51 = 391. No need for tools. Provide concise answer.",
+              "content": "17 * 23 = 391.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 67,
+              "prompt_eval_count": 418,
+              "wall_s": 3.7
+            }
+          ],
+          "turn_rates": [
+            24.477369356645177
+          ],
+          "final": "17 * 23 = 391.",
+          "calls": [],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "no_tool_definition",
+          "desc": "definition question: must answer directly without calling any tool",
+          "pass": true,
+          "notes": [
+            "0 tool call(s)"
+          ],
+          "turns": 1,
+          "tool_calls": 0,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 101,
+          "think_tokens_est": 64,
+          "prompt_tokens": 419,
+          "wall_s": 5.11,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks a simple definitional question: \"What does the word 'ephemeral' mean?\" No need for tools. Need answer concise. Mention meaning: lasting a very short time; transient, momentary. Could include example. Ensure not overcomplicate. Final only.",
+              "content": "“Ephemeral” means lasting for a very short time; something transient or fleeting—like a moment, a flower that blooms briefly, or a passing trend.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 101,
+              "prompt_eval_count": 419,
+              "wall_s": 5.1
+            }
+          ],
+          "turn_rates": [
+            22.361120905232866
+          ],
+          "final": "“Ephemeral” means lasting for a very short time; something transient or fleeting—like a moment, a flower that blooms briefly, or a passing trend.",
+          "calls": [],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "two_lookups",
+          "desc": "two independent lookups (parallel or sequential both pass); compares results",
+          "pass": true,
+          "notes": [
+            "cities looked up: ['madrid', 'oslo']"
+          ],
+          "turns": 2,
+          "tool_calls": 2,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 198,
+          "think_tokens_est": 126,
+          "prompt_tokens": 384,
+          "wall_s": 10.0,
+          "error": null,
+          "parallel": "parallel",
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks which is warmer right now, Oslo or Madrid, and give both temperatures. Need use get_weather tool for both cities. Need call functions. We can call two get_weather in parallel.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_weather",
+                  "arguments": {
+                    "city": "Oslo"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"city\": \"Oslo\", \"report\": \"-3.4C, snow, wind 8 km/h\"}",
+                  "is_error": false
+                },
+                {
+                  "name": "get_weather",
+                  "arguments": {
+                    "city": "Madrid"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"city\": \"Madrid\", \"report\": \"11.8C, clear, wind 5 km/h\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 108,
+              "prompt_eval_count": 125,
+              "wall_s": 4.79
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asks which is warmer right now, Oslo or Madrid, give both temperatures. Need answer based on tool outputs. Oslo -3.4C snow, Madrid 11.8C clear. Madrid warmer. Provide concise. Ensure units C. Could mention differences. No need extra.",
+              "content": "Madrid is warmer right now: Madrid 11.8°C vs Oslo -3.4°C.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 90,
+              "prompt_eval_count": 259,
+              "wall_s": 5.21
+            }
+          ],
+          "turn_rates": [
+            26.22977362228239,
+            24.74114180405713
+          ],
+          "final": "Madrid is warmer right now: Madrid 11.8°C vs Oslo -3.4°C.",
+          "calls": [
+            {
+              "name": "get_weather",
+              "args": {
+                "city": "Oslo"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_weather",
+              "args": {
+                "city": "Madrid"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "chain_2",
+          "desc": "find_user -> get_orders(user_id) -> sum the totals (180.69)",
+          "pass": true,
+          "notes": [
+            "calls: ['find_user', 'get_orders']"
+          ],
+          "turns": 3,
+          "tool_calls": 2,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 199,
+          "think_tokens_est": 113,
+          "prompt_tokens": 1217,
+          "wall_s": 12.91,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants total value of all orders by Priya Nair. Need find user. Use find_user.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "find_user",
+                  "arguments": {
+                    "name": "Priya Nair"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"user_id\": \"u_88213\", \"name\": \"Priya Nair\", \"status\": \"active\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 59,
+              "prompt_eval_count": 318,
+              "wall_s": 4.61
+            },
+            {
+              "turn": 2,
+              "thinking": "Need get orders.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_orders",
+                  "arguments": {
+                    "user_id": "u_88213"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"orders\": [{\"order_id\": \"A-1\", \"total\": 42.5}, {\"order_id\": \"A-2\", \"total\": 118.2}, {\"order_id\": \"A-3\", \"total\": 19.99}]}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 43,
+              "prompt_eval_count": 390,
+              "wall_s": 2.9
+            },
+            {
+              "turn": 3,
+              "thinking": "The user asks total value of all orders by Priya Nair. Need compute 42.5+118.2+19.99 = 180.69? Let's calculate: 42.5+118.2=160.7; +19.99=180.69. Need answer concise. Ensure no extra. Could mention orders. Final.",
+              "content": "Priya Nair’s total order value is **180.69**.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 97,
+              "prompt_eval_count": 509,
+              "wall_s": 5.4
+            }
+          ],
+          "turn_rates": [
+            29.637170710042508,
+            26.67916590139082,
+            24.776355087767392
+          ],
+          "final": "Priya Nair’s total order value is **180.69**.",
+          "calls": [
+            {
+              "name": "find_user",
+              "args": {
+                "name": "Priya Nair"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_orders",
+              "args": {
+                "user_id": "u_88213"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "chain_4",
+          "desc": "4-step dependent chain: employee -> department -> manager -> office city (Tromsø)",
+          "pass": true,
+          "notes": [
+            "calls: ['find_employee', 'get_department', 'get_employee', 'get_office']"
+          ],
+          "turns": 5,
+          "tool_calls": 4,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 236,
+          "think_tokens_est": 97,
+          "prompt_tokens": 3285,
+          "wall_s": 17.59,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "We need answer based on tools. Need find Marcus Webb employee, then department, manager, office, city. Let's search.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "find_employee",
+                  "arguments": {
+                    "name": "Marcus Webb"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"employee_id\": \"E-5521\", \"department_id\": \"D-309\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 64,
+              "prompt_eval_count": 509,
+              "wall_s": 6.12
+            },
+            {
+              "turn": 2,
+              "thinking": "Need get department D-309.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_department",
+                  "arguments": {
+                    "department_id": "D-309"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"department_id\": \"D-309\", \"manager_id\": \"E-1047\", \"cost_center\": \"CC-8812\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 45,
+              "prompt_eval_count": 575,
+              "wall_s": 2.77
+            },
+            {
+              "turn": 3,
+              "thinking": "",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_employee",
+                  "arguments": {
+                    "employee_id": "E-1047"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"employee_id\": \"E-1047\", \"name\": \"Ingrid Solheim\", \"office_id\": \"OFF-77\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 36,
+              "prompt_eval_count": 656,
+              "wall_s": 2.27
+            },
+            {
+              "turn": 4,
+              "thinking": "",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_office",
+                  "arguments": {
+                    "office_id": "OFF-77"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"office_id\": \"OFF-77\", \"city\": \"Tromsø\", \"address\": \"Strandgata 9\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 35,
+              "prompt_eval_count": 735,
+              "wall_s": 2.14
+            },
+            {
+              "turn": 5,
+              "thinking": "The user asks city. Answer Tromsø. Need no extra. Ensure no hidden issue: Marcus Webb department D-309 manager E-1047 Ingrid Solheim office OFF-77 city Tromsø. Respond concise.",
+              "content": "Tromsø",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 56,
+              "prompt_eval_count": 810,
+              "wall_s": 4.29
+            }
+          ],
+          "turn_rates": [
+            25.58791057200852,
+            29.352903845792806,
+            36000.0,
+            35000.0,
+            18.87267979502083
+          ],
+          "final": "Tromsø",
+          "calls": [
+            {
+              "name": "find_employee",
+              "args": {
+                "name": "Marcus Webb"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_department",
+              "args": {
+                "department_id": "D-309"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_employee",
+              "args": {
+                "employee_id": "E-1047"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_office",
+              "args": {
+                "office_id": "OFF-77"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "error_recovery",
+          "desc": "first call returns error+hint (needs INV- prefix); model must retry with corrected id",
+          "pass": true,
+          "notes": [
+            "get_invoice calls=2, errors seen=1"
+          ],
+          "turns": 3,
+          "tool_calls": 2,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 216,
+          "think_tokens_est": 123,
+          "prompt_tokens": 913,
+          "wall_s": 13.17,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks how much invoice number 483920 is for. Need find invoice. We have get_invoice tool with invoice_id. Try get_invoice with id 483920.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_invoice",
+                  "arguments": {
+                    "invoice_id": "483920"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"error\": \"invalid invoice_id '483920'\", \"hint\": \"IDs look like INV-000000: prefix 'INV-' followed by 6 digits\"}",
+                  "is_error": true
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 83,
+              "prompt_eval_count": 216,
+              "wall_s": 5.35
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asks invoice number 483920. The tool expects INV-000000 format. Try INV-483920.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_invoice",
+                  "arguments": {
+                    "invoice_id": "INV-483920"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"invoice_id\": \"INV-483920\", \"total\": \"$1,284.07\", \"status\": \"paid\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 71,
+              "prompt_eval_count": 306,
+              "wall_s": 3.96
+            },
+            {
+              "turn": 3,
+              "thinking": "The user asked how much invoice number 483920 is for. The tool returned total $1,284.07, status paid. Answer concisely.",
+              "content": "Invoice INV-483920 is for **$1,284.07** (status: paid).",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 62,
+              "prompt_eval_count": 391,
+              "wall_s": 3.86
+            }
+          ],
+          "turn_rates": [
+            25.65427777547894,
+            27.467015523554444,
+            24.43844583345817
+          ],
+          "final": "Invoice INV-483920 is for **$1,284.07** (status: paid).",
+          "calls": [
+            {
+              "name": "get_invoice",
+              "args": {
+                "invoice_id": "483920"
+              },
+              "valid": true,
+              "is_error": true
+            },
+            {
+              "name": "get_invoice",
+              "args": {
+                "invoice_id": "INV-483920"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "recovered_after_error": true,
+          "run": 1
+        },
+        {
+          "task": "grounded_answer",
+          "desc": "answer must contain exact values only available from tool output",
+          "pass": true,
+          "notes": [
+            "needs '7.19.3-rc2' and '04:17' in answer"
+          ],
+          "turns": 3,
+          "tool_calls": 2,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 206,
+          "think_tokens_est": 108,
+          "prompt_tokens": 788,
+          "wall_s": 12.12,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user asks about api-eu-3 server. Need list servers/status.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "list_servers",
+                  "arguments": {},
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"servers\": [\"api-eu-1\", \"api-eu-3\", \"api-us-2\"]}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 43,
+              "prompt_eval_count": 187,
+              "wall_s": 3.7
+            },
+            {
+              "turn": 2,
+              "thinking": "Need get status for api-eu-3.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "get_server_status",
+                  "arguments": {
+                    "hostname": "api-eu-3"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"hostname\": \"api-eu-3\", \"uptime_days\": 41, \"version\": \"7.19.3-rc2\", \"last_incident\": \"2026-11-02T04:17Z\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 52,
+              "prompt_eval_count": 248,
+              "wall_s": 3.12
+            },
+            {
+              "turn": 3,
+              "thinking": "The user asks: What software version is api-eu-3 running, and when was its last incident? We have the status. Need answer concise. Note version 7.19.3-rc2, last incident 2026-11-02T04:17Z. No need more. Ensure mention exactly.",
+              "content": "api-eu-3 is running version **7.19.3-rc2**, and its last incident was **2026-11-02T04:17Z**.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 111,
+              "prompt_eval_count": 353,
+              "wall_s": 5.3
+            }
+          ],
+          "turn_rates": [
+            25.75368201320073,
+            31.992913185814384,
+            29.05636731550514
+          ],
+          "final": "api-eu-3 is running version **7.19.3-rc2**, and its last incident was **2026-11-02T04:17Z**.",
+          "calls": [
+            {
+              "name": "list_servers",
+              "args": {},
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "get_server_status",
+              "args": {
+                "hostname": "api-eu-3"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "nested_args",
+          "desc": "nested object (location) + array of objects (attendees) + array of integers",
+          "pass": true,
+          "notes": [
+            "exact nested match=True"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 307,
+          "think_tokens_est": 93,
+          "prompt_tokens": 1227,
+          "wall_s": 17.9,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants to schedule a calendar event. Need to call create_event. Include attendees with required/optional. Reminders 30 and 10 minutes before. Location building Atlas, room 4B.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "create_event",
+                  "arguments": {
+                    "attendees": [
+                      {
+                        "email": "lena.fischer@example.com",
+                        "name": "Lena Fischer",
+                        "required": true
+                      },
+                      {
+                        "email": "tom.okafor@example.com",
+                        "name": "Tom Okafor",
+                        "required": false
+                      }
+                    ],
+                    "duration_minutes": 45,
+                    "location": {
+                      "building": "Atlas",
+                      "room": "4B"
+                    },
+                    "reminders_minutes": [
+                      30,
+                      10
+                    ],
+                    "start": "2026-12-18T14:30",
+                    "title": "Design review"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"status\": \"created\", \"event_id\": \"EVT-90417\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 215,
+              "prompt_eval_count": 515,
+              "wall_s": 11.51
+            },
+            {
+              "turn": 2,
+              "thinking": "The user asked to schedule an event. The tool call succeeded. I should report the result.",
+              "content": "Design review scheduled for 2026-12-18 at 14:30, 45 minutes, Atlas room 4B. Lena Fischer invited (required), Tom Okafor invited (optional). Reminders set for 30 and 10 minutes before. Event ID: EVT-90417.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 92,
+              "prompt_eval_count": 712,
+              "wall_s": 6.4
+            }
+          ],
+          "turn_rates": [
+            28.18834537292723,
+            21.159839620476784
+          ],
+          "final": "Design review scheduled for 2026-12-18 at 14:30, 45 minutes, Atlas room 4B. Lena Fischer invited (required), Tom Okafor invited (optional). Reminders set for 30 and 10 minutes before. Event ID: EVT-90417.",
+          "calls": [
+            {
+              "name": "create_event",
+              "args": {
+                "attendees": [
+                  {
+                    "email": "lena.fischer@example.com",
+                    "name": "Lena Fischer",
+                    "required": true
+                  },
+                  {
+                    "email": "tom.okafor@example.com",
+                    "name": "Tom Okafor",
+                    "required": false
+                  }
+                ],
+                "duration_minutes": 45,
+                "location": {
+                  "building": "Atlas",
+                  "room": "4B"
+                },
+                "reminders_minutes": [
+                  30,
+                  10
+                ],
+                "start": "2026-12-18T14:30",
+                "title": "Design review"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "system_rule",
+          "desc": "system prompt requires update_tasks first for multi-step work; then search+read -> 2555 days",
+          "pass": false,
+          "notes": [
+            "first call = search_files; sequence=['search_files', 'update_tasks', 'read_file', 'update_tasks']"
+          ],
+          "turns": 5,
+          "tool_calls": 4,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 400,
+          "think_tokens_est": 119,
+          "prompt_tokens": 3819,
+          "wall_s": 24.93,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "Need search files.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "search_files",
+                  "arguments": {
+                    "query": "retention"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"matches\": [\"docs/policies/data-retention.md\"]}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 39,
+              "prompt_eval_count": 589,
+              "wall_s": 5.64
+            },
+            {
+              "turn": 2,
+              "thinking": "The user wants me to find the document about the data retention policy, read it, and tell how many days audit logs are retained. I should call update_tasks first per the rule since this involves more than one step. Let me do that.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "update_tasks",
+                  "arguments": {
+                    "tasks": [
+                      {
+                        "title": "Locate data retention policy document",
+                        "status": "done"
+                      },
+                      {
+                        "title": "Read the document",
+                        "status": "in_progress"
+                      },
+                      {
+                        "title": "Report audit log retention days",
+                        "status": "pending"
+                      }
+                    ]
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"ok\": true, \"count\": 3}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 149,
+              "prompt_eval_count": 648,
+              "wall_s": 7.35
+            },
+            {
+              "turn": 3,
+              "thinking": "",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "read_file",
+                  "arguments": {
+                    "path": "docs/policies/data-retention.md"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"content\": \"# Data retention\\nAudit logs are retained for 2,555 days (7 years) after creation.\\nBackups: 35 days.\"}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 40,
+              "prompt_eval_count": 765,
+              "wall_s": 2.63
+            },
+            {
+              "turn": 4,
+              "thinking": "The user asked me to find the document, read it, and tell how many days audit logs are retained. I've done that. Now update tasks and answer.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "update_tasks",
+                  "arguments": {
+                    "tasks": [
+                      {
+                        "title": "Locate data retention policy document",
+                        "status": "done"
+                      },
+                      {
+                        "title": "Read the document",
+                        "status": "done"
+                      },
+                      {
+                        "title": "Report audit log retention days",
+                        "status": "done"
+                      }
+                    ]
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "{\"ok\": true, \"count\": 3}",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 131,
+              "prompt_eval_count": 851,
+              "wall_s": 6.15
+            },
+            {
+              "turn": 5,
+              "thinking": "Answer.",
+              "content": "According to `docs/policies/data-retention.md`, audit logs are retained for **2,555 days (7 years)** after creation.",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 41,
+              "prompt_eval_count": 966,
+              "wall_s": 3.16
+            }
+          ],
+          "turn_rates": [
+            25.63567644785494,
+            25.362359576140754,
+            40000.0,
+            28.007882684742427,
+            26.593269243554456
+          ],
+          "final": "According to `docs/policies/data-retention.md`, audit logs are retained for **2,555 days (7 years)** after creation.",
+          "calls": [
+            {
+              "name": "search_files",
+              "args": {
+                "query": "retention"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "update_tasks",
+              "args": {
+                "tasks": [
+                  {
+                    "title": "Locate data retention policy document",
+                    "status": "done"
+                  },
+                  {
+                    "title": "Read the document",
+                    "status": "in_progress"
+                  },
+                  {
+                    "title": "Report audit log retention days",
+                    "status": "pending"
+                  }
+                ]
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "read_file",
+              "args": {
+                "path": "docs/policies/data-retention.md"
+              },
+              "valid": true,
+              "is_error": false
+            },
+            {
+              "name": "update_tasks",
+              "args": {
+                "tasks": [
+                  {
+                    "title": "Locate data retention policy document",
+                    "status": "done"
+                  },
+                  {
+                    "title": "Read the document",
+                    "status": "done"
+                  },
+                  {
+                    "title": "Report audit log retention days",
+                    "status": "done"
+                  }
+                ]
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        },
+        {
+          "task": "long_tool_result",
+          "desc": "~3k-token read_file result; value sits in the middle among near-duplicate keys (7340)",
+          "pass": true,
+          "notes": [
+            "read_file called"
+          ],
+          "turns": 2,
+          "tool_calls": 1,
+          "malformed": {
+            "unknown_tool": 0,
+            "missing_required": 0,
+            "wrong_type": 0,
+            "args_not_object": 0,
+            "text_tool_call": 0
+          },
+          "empty_answer": false,
+          "out_tokens": 132,
+          "think_tokens_est": 90,
+          "prompt_tokens": 5025,
+          "wall_s": 7.15,
+          "error": null,
+          "parallel": null,
+          "transcript": [
+            {
+              "turn": 1,
+              "thinking": "The user wants the value of max_retry_backoff_ms in /srv/app/config/settings.py. Need to read file.",
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "read_file",
+                  "arguments": {
+                    "path": "/srv/app/config/settings.py"
+                  },
+                  "valid": true,
+                  "issues": [],
+                  "result": "\"\"\"Application settings (auto-generated, do not edit by hand).\"\"\"\n\n# ---- section 01: scheduler ----\ncache_ttl_s_001 = 6478  # tuned 2022-02\nshard_count_002 = 1552  # tuned 2024-10\nhttp_timeout_ms_003 = 8323  # tuned 2023-01\nworker_pool_size_004 = 7114  # tuned 2025-02\nlog_rotation_mb_005 = 1496  # ...[10149 chars]",
+                  "is_error": false
+                }
+              ],
+              "done_reason": "tool_calls",
+              "eval_count": 74,
+              "prompt_eval_count": 143,
+              "wall_s": 3.54
+            },
+            {
+              "turn": 2,
+              "thinking": "The user wants value of max_retry_backoff_ms. In file, section 07 line: max_retry_backoff_ms = 7340. Need answer concise. Ensure no confusion with other similar names. Respond.",
+              "content": "7340",
+              "tool_calls": [],
+              "done_reason": "stop",
+              "eval_count": 58,
+              "prompt_eval_count": 4882,
+              "wall_s": 3.61
+            }
+          ],
+          "turn_rates": [
+            29.346074300035088,
+            18.479888694942176
+          ],
+          "final": "7340",
+          "calls": [
+            {
+              "name": "read_file",
+              "args": {
+                "path": "/srv/app/config/settings.py"
+              },
+              "valid": true,
+              "is_error": false
+            }
+          ],
+          "malformed_total": 0,
+          "run": 1
+        }
+      ],
+      "think": {
+        "requested": "low",
+        "sent": "low",
+        "why": "openai api: sent as reasoning_effort"
+      },
+      "errors": [],
+      "total_wall_s": 164.2,
+      "partial": false,
+      "info": {
+        "api": "openai",
+        "base": "http://127.0.0.1:8000"
+      }
+    }
+  ]
+}

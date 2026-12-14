@@ -14,6 +14,11 @@ for d in sorted(glob.glob(os.path.join(root, "*"))):
     except Exception: chk = {"passed": 0, "total": 41, "results": []}
     mem = list(csv.DictReader(open(os.path.join(d, "mem.csv")))) if os.path.exists(os.path.join(d, "mem.csv")) else []
     loaded = [m for m in mem if m["loaded"]]
+    remote = not loaded
+    if remote:
+        # Model served outside Ollama (OpenAI-compatible server): Ollama lists nothing, so take the
+        # samples where the model server holds more than 1 GB.
+        loaded = [m for m in mem if float(m["ollama_rss_mb"] or 0) > 1024]
     def col(rows_, k): return [float(r[k]) for r in rows_ if r[k] not in ("", None)]
     base_probe = col(mem[:1], "probe_ms")
     row = {
@@ -27,7 +32,8 @@ for d in sorted(glob.glob(os.path.join(root, "*"))):
         "tools_min": round(s["toolSeconds"] / 60, 1),
         "ctx_peak": s["promptTokensMax"], "compacted": bool(s["compactedSummary"]) or s["prunedToolResults"] > 0,
         "tasks": f'{s["tasksDone"]}/{s["tasksTotal"]}', "subagents": len(s["subagents"]),
-        "loaded_gb": round(sum(m["bytes"] for m in rep.get("loadedBeforeUnload", [])) / 1e9, 1),
+        "loaded_gb": round(statistics.median(float(m["ollama_rss_mb"]) for m in loaded) / 1024, 1) if remote and loaded
+                     else round(sum(m["bytes"] for m in rep.get("loadedBeforeUnload", [])) / 1e9, 1),
         "free_pct_min": min(col(loaded, "free_pct"), default=None),
         "free_pct_median": statistics.median(col(loaded, "free_pct")) if loaded else None,
         "pressure_warn_pct": round(100 * sum(1 for r in loaded if r["pressure"] not in ("1", "0")) / len(loaded)) if loaded else None,

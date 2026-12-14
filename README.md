@@ -70,12 +70,17 @@ Measured on a MacBook Pro M1 Pro with 32 GB, reasoning effort low, 32k context:
 
 | Model | Real task (41 checks) | Time | Speed | Memory when loaded |
 |---|---|---|---|---|
-| `inkling-2-mini:26b-a5b-nvfp4` | 41 | 10 min | 28 tok/s | 23.5 GB |
+| `inkling-2-mini:26b-a5b-nvfp4` (Ollama) | 41 | 10 min | 28 tok/s | 23.5 GB |
+| `Inkling-2-Mini-oQ3e-mtp` (oMLX) | 41 | 10 min | 25 tok/s | 15 GB |
 | `qwen3.5:4b-q4_K_M` | 9 (timed out at 30 min) | 30 min | 18 tok/s | 3.8 GB |
 | `mimo-v2.6:9b-q4_K_M` | 5 (timed out at 30 min) | 30 min | 13 tok/s | about 8 GB |
 
-Inkling 2 Mini is the default. It leaves little memory for other apps on a 32 GB machine; the app
-says so when memory gets tight.
+Inkling 2 Mini is the default. The Ollama build leaves little memory for other apps on a 32 GB
+machine (7 % free at the median, memory-pressure warnings 28 % of the time during the task); the app
+says so when memory gets tight. The 3-bit oQ3e build served by [oMLX](https://github.com/jundot/omlx)
+did the same task with 21 % free and no warnings, at 12 % lower speed. On the 14 tool-use tasks it
+scored 39/42 over three seeds against 42/42, missing the same task each time (a system-prompt rule
+about the order of two calls).
 
 ## Automation
 
