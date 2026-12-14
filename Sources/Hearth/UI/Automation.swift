@@ -198,14 +198,29 @@ enum Automation {
         return d
     }
 
-    /// Render each visible window's own view hierarchy to a PNG (no screen capture involved).
+    /// The app's own window as the window server composites it. CGWindowListCreateImage is no longer in
+    /// the SDK headers, so it is looked up at run time; nil when it is gone or returns nothing.
+    private static func windowServerPNG(_ window: NSWindow) -> Data? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard window.windowNumber > 0,
+              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        // .null = the window's own bounds; 8 = only this window; 1 = no shadow or frame padding.
+        guard let image = capture(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
+              image.width > 10, image.height > 10 else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    /// Write each visible window to a PNG: the app's own windows only, nothing else on screen.
     static func snapshotWindows(base: String) {
         var untitled = 0
         for window in NSApp.windows where window.isVisible && window.alphaValue > 0 && window.frame.width > 150 && window.frame.height > 100 {
             guard let view = window.contentView?.superview ?? window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
-            guard let data = rep.representation(using: .png, properties: [:]) else { continue }
+            // The window server's picture of the window shows what is really on screen (materials and
+            // layer-hosted content included, which the view-hierarchy render misses); use it when available.
+            guard let data = windowServerPNG(window) ?? rep.representation(using: .png, properties: [:]) else { continue }
             var name = window.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: " ", with: "_")
             if name.isEmpty { untitled += 1; name = "panel\(untitled)" }
             try? data.write(to: URL(fileURLWithPath: "\(base)-\(name.prefix(24)).png"))

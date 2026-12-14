@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 # HEARTH_VERSION sets the version written into the app (default 0.1.0); HEARTH_SDK picks the SDK.
 VERSION=${HEARTH_VERSION:-0.1.0}
 BUILD_NUMBER=${HEARTH_BUILD:-1}
+LINK=()
 if [ -n "$HEARTH_SDK" ]; then
   export SDKROOT="$HEARTH_SDK"
 elif [[ "$(xcode-select -p 2>/dev/null)" == /Library/Developer/CommandLineTools* ]]; then
@@ -13,9 +14,14 @@ elif [[ "$(xcode-select -p 2>/dev/null)" == /Library/Developer/CommandLineTools*
   SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
   [ -d "$SDK" ] || SDK=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26*.sdk 2>/dev/null | tail -1)
   [ -d "$SDK" ] && export SDKROOT="$SDK"
+  # Without Xcode the linker records the deployment target (14.0) as the SDK version, and macOS then
+  # draws the app in its pre-26 look. Record the real SDK version, as an Xcode build does, so a local
+  # build looks like the released one.
+  SDKVER=$(plutil -extract Version raw "$SDK/SDKSettings.json" 2>/dev/null || true)
+  [ -n "$SDKVER" ] && LINK=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDKVER")
 fi
 rm -f .build/release/Hearth
-swift build -c release 2>&1 | grep -vE "^\[|^Building|warning: unre" || true
+swift build -c release $LINK 2>&1 | grep -vE "^\[|^Building|warning: unre" || true
 BIN=.build/release/Hearth
 [ -x "$BIN" ] || { echo "build failed"; exit 1; }
 
