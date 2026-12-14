@@ -1,0 +1,9 @@
+.DS_Store
+.build/
+build/
+.vscode/
+# Raw runs of the real-life task: session reports hold local paths, work folders hold generated apps.
+scripts/realtask-results/
+scripts/bench-results/*.log
+__pycache__/
+*.pyc

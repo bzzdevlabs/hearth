@@ -1,0 +1,201 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @State private var tab = Automation.value("--settings-tab") ?? "general"
+
+    var body: some View {
+        TabView(selection: $tab) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            PermissionSettings().tabItem { Label("Permissions", systemImage: "hand.raised") }.tag("permissions")
+            ModelSettings().tabItem { Label("Models", systemImage: "cpu") }.tag("models")
+        }
+        .frame(width: 620, height: 520)
+        .onChange(of: AppSettings.shared.v) { AppSettings.shared.save() }
+    }
+}
+
+private struct GeneralSettings: View {
+    private var models: ModelStore { ModelStore.shared }
+
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        Form {
+            Section("New sessions") {
+                Picker("Model", selection: $settings.v.defaultModel) {
+                    if settings.v.defaultModel.isEmpty { Text("None").tag("") }
+                    ForEach(models.installed) { Text($0.name).tag($0.name) }
+                }
+                Picker("Reasoning", selection: $settings.v.defaultEffort) {
+                    ForEach(Effort.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Permissions", selection: $settings.v.defaultPermission) {
+                    ForEach(PermissionMode.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Working folder") {
+                    HStack {
+                        Text(settings.workingDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        Button("Choose…") { chooseFolder() }
+                    }
+                }
+                LabeledContent("Tools") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(ToolGroup.allCases) { g in
+                            Toggle(g.label, isOn: Binding(
+                                get: { settings.v.defaultGroups.contains(g) },
+                                set: { on in
+                                    if on { if !settings.v.defaultGroups.contains(g) { settings.v.defaultGroups.append(g) } }
+                                    else { settings.v.defaultGroups.removeAll { $0 == g } }
+                                }))
+                            .toggleStyle(.checkbox)
+                        }
+                    }
+                }
+            }
+            Section("Helper models") {
+                Picker("Titles and web digests", selection: $settings.v.utilityModel) {
+                    Text("Same as the session").tag("")
+                    ForEach(models.installed) { Text($0.name).tag($0.name) }
+                }
+                Picker("Subagents", selection: $settings.v.subagentModel) {
+                    Text("Same as the session").tag("")
+                    ForEach(models.installed) { Text($0.name).tag($0.name) }
+                }
+                Toggle("Summarise web pages with the helper model", isOn: $settings.v.digestWeb)
+                Text("A different helper model is loaded next to the session's model and uses extra memory. With web summaries on, a small helper reads fetched pages and search results and hands the session's model a short digest, which keeps its context free. They need a helper other than the session's model.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Other model server") {
+                TextField("OpenAI-compatible URL", text: $settings.v.openAIBaseURL, prompt: Text("http://127.0.0.1:8000"))
+                    .autocorrectionDisabled()
+                SecureField("API key (optional)", text: $settings.v.openAIKey)
+                Text("Models of a second local server (oMLX, LM Studio, llama.cpp) appear in the model menu next to Ollama's. Downloads, unloading and context length for them are managed in that server.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Limits") {
+                Picker("Context length", selection: $settings.v.defaultNumCtx) {
+                    ForEach([8192, 16384, 32768, 49152, 65536, 131_072], id: \.self) { Text("\($0.formatted()) tokens").tag($0) }
+                }
+                Stepper("Stop after \(settings.v.maxSteps) steps per turn", value: $settings.v.maxSteps, in: 5...200, step: 5)
+                Picker("Keep models in memory", selection: $settings.v.keepAliveMinutes) {
+                    Text("Unload after each reply").tag(0)
+                    ForEach([2, 5, 10, 30, 60], id: \.self) { Text("\($0) minutes after last use").tag($0) }
+                }
+                Text("Longer context lets the agent keep more of a task in view but uses more memory and loads more slowly. A loaded model holds its memory until it is unloaded, so a shorter time gives memory back to other apps sooner; the next message then waits for the model to load again.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            AppSettings.shared.v.defaultWorkingDirectory = url.path
+        }
+    }
+}
+
+private struct PermissionSettings: View {
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        Form {
+            Section("Modes") {
+                ForEach(PermissionMode.allCases) { mode in
+                    LabeledContent {
+                        Text(mode.detail).font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: 380, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } label: {
+                        Label(mode.label, systemImage: mode.symbol)
+                    }
+                }
+            }
+            ForEach(ToolGroup.allCases) { group in
+                Section(group.label) {
+                    ForEach(ToolRegistry.tools(in: group), id: \.name) { tool in
+                        Picker(selection: Binding(
+                            get: { settings.v.toolRules[tool.name] ?? .followMode },
+                            set: { settings.v.toolRules[tool.name] = $0 == .followMode ? nil : $0 })) {
+                            ForEach(ToolRule.allCases) { Text($0.label).tag($0) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tool.name).font(.system(size: 12, design: .monospaced))
+                                Text(riskText(tool.risk)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        .help(tool.summary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func riskText(_ r: ToolRisk) -> String {
+        switch r {
+        case .safe: return "No effect outside the app"
+        case .read: return "Reads files"
+        case .write: return "Changes files"
+        case .execute: return "Runs commands"
+        case .network: return "Uses the internet"
+        case .browser: return "Drives the browser"
+        }
+    }
+}
+
+private struct ModelSettings: View {
+    private var models: ModelStore { ModelStore.shared }
+
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        Form {
+            if models.installed.isEmpty {
+                Text("No models installed.").foregroundStyle(.secondary)
+            }
+            ForEach(models.installed) { m in
+                Section {
+                    Picker("Most autonomy allowed", selection: Binding(
+                        get: { settings.v.modelProfiles[m.name]?.maxPermission },
+                        set: { update(m.name) { $0.maxPermission = $1 } ($0) })) {
+                        Text("No limit").tag(PermissionMode?.none)
+                        ForEach(PermissionMode.allCases) { Text($0.label).tag(PermissionMode?.some($0)) }
+                    }
+                    Picker("Reasoning for new sessions", selection: Binding(
+                        get: { settings.v.modelProfiles[m.name]?.defaultEffort },
+                        set: { update(m.name) { $0.defaultEffort = $1 } ($0) })) {
+                        Text("Default").tag(Effort?.none)
+                        ForEach(Effort.allCases) { Text($0.label).tag(Effort?.some($0)) }
+                    }
+                    Picker("Context length", selection: Binding(
+                        get: { settings.v.modelProfiles[m.name]?.numCtx },
+                        set: { update(m.name) { $0.numCtx = $1 } ($0) })) {
+                        Text("Default").tag(Int?.none)
+                        ForEach([8192, 16384, 32768, 49152, 65536, 131_072], id: \.self) { Text("\($0.formatted())").tag(Int?.some($0)) }
+                    }
+                } header: {
+                    Text(m.name).font(.system(size: 12, design: .monospaced))
+                } footer: {
+                    if m.id == models.installed.last?.id {
+                        Text("Hold small or untested models to a lower autonomy than the session asks for. The stricter of the two always wins.")
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// Returns a setter that applies `change` to the model's profile and drops the profile when it becomes empty.
+    private func update<T>(_ model: String, _ change: @escaping (inout ModelProfile, T) -> Void) -> (T) -> Void {
+        { value in
+            var p = AppSettings.shared.v.modelProfiles[model] ?? ModelProfile()
+            change(&p, value)
+            AppSettings.shared.v.modelProfiles[model] = (p == ModelProfile()) ? nil : p
+        }
+    }
+}

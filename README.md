@@ -1,0 +1,69 @@
+# Hearth
+
+A native macOS app for agentic work with local models: chat sessions that use tools, show widgets,
+drive a built-in browser, delegate to subagents, and manage the models they run on.
+
+Hearth is written in SwiftUI with no third-party dependencies (about 8,500 lines). Models run in a
+local [Ollama](https://ollama.com) server, which the app starts and stops by itself; a second,
+OpenAI-compatible local server (oMLX, LM Studio, llama.cpp) can be added in Settings.
+
+## What it does
+
+- **Several sessions at once**, each with its own model, reasoning effort, working folder, tool
+  selection and permission mode. Titles are written automatically.
+- **Tools**: read, write and edit files, search, run shell commands, web search and fetch, a
+  per-session browser (navigate, read, click, type, screenshot), HTML widgets, a task list, and
+  subagents that work in their own context.
+- **Permissions**: read-only, ask, accept edits or autonomous, per session and per model, with
+  per-tool rules. Every call is rated by what it can do to the machine (read, write, execute,
+  network, browser). The approval prompt always shows the real command, never only its description.
+- **Models**: a catalog with measured figures, download with progress, delete, unload, a memory
+  indicator that reports what is left for other apps, and per-model context and effort defaults.
+- **Context management**: old tool results are trimmed and the conversation is summarised before
+  the context fills up.
+- **Web digests**: when a small helper model is set, it reads fetched pages and the top search
+  results in a throwaway context and hands the session's model a short answer with sources. One
+  `web_search` call with a question replaces a search plus several page reads.
+- **Monitoring**: tasks, recent steps with plain-words names, context use, token speed, all running
+  sessions and the models held in memory.
+
+## Requirements
+
+- macOS 14 or later on Apple Silicon
+- Ollama (`brew install ollama`)
+- Swift toolchain: Xcode, or the Command Line Tools alone
+
+## Build and run
+
+```bash
+./scripts/build.sh
+open build/Hearth.app
+```
+
+`scripts/typecheck.sh` checks the sources without producing a binary. With the Command Line Tools
+alone the build uses the macOS 26 SDK (set `HEARTH_SDK` to choose another one).
+
+## Choosing a model
+
+`scripts/bench.py` runs 14 tool-use tasks plus speed and memory measurements against any installed
+model (`--api openai` for an OpenAI-compatible server). `scripts/realtask/` runs one common
+real-life task through the app itself — building a secured file-exchange web server with tests —
+and checks the result with 41 black-box checks while `scripts/memwatch.py` records the impact on
+the rest of the machine.
+
+Measured on a MacBook Pro M1 Pro with 32 GB, reasoning effort low, 32k context:
+
+| Model | Real task (41 checks) | Time | Speed | Memory when loaded |
+|---|---|---|---|---|
+| `inkling-2-mini:26b-a5b-nvfp4` | 41 | 10 min | 28 tok/s | 23.5 GB |
+| `qwen3.5:4b-q4_K_M` | 9 (timed out at 30 min) | 30 min | 18 tok/s | 3.8 GB |
+| `mimo-v2.6:9b-q4_K_M` | 5 (timed out at 30 min) | 30 min | 13 tok/s | about 8 GB |
+
+Inkling 2 Mini is the default. It leaves little memory for other apps on a 32 GB machine; the app
+says so when memory gets tight.
+
+## Automation
+
+The app can be driven from the command line for tests: `--prompt`, `--then`, `--model`, `--mode`,
+`--effort`, `--workdir`, `--report <file>`, `--snapshot <prefix>`, `--time-limit <s>`,
+`--quit-when-done` and others. See the header of `Sources/Hearth/UI/Automation.swift`.

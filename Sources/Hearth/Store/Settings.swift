@@ -1,0 +1,123 @@
+import Foundation
+import Observation
+
+/// Per-model overrides. Lets a small or untested model be held to a lower autonomy than the session asks for.
+struct ModelProfile: Codable, Hashable {
+    var numCtx: Int?
+    var maxPermission: PermissionMode?
+    var defaultEffort: Effort?
+}
+
+struct SettingsData: Codable, Equatable {
+    var defaultModel = ""
+    /// Model for session titles. Empty = the session's own model.
+    var utilityModel = ""
+    /// Model for subagents. Empty = the session's own model.
+    var subagentModel = ""
+    var defaultEffort: Effort = .low
+    var defaultPermission: PermissionMode = .ask
+    var defaultNumCtx = 32768
+    var defaultWorkingDirectory = ""
+    var maxSteps = 40
+    /// Minutes a model stays in memory after its last use. 0 = unload right after each reply.
+    var keepAliveMinutes = 10
+    /// Let the helper model read web pages and hand the session's model a short digest.
+    var digestWeb = true
+    /// Optional second model server speaking the OpenAI API (oMLX, LM Studio, llama.cpp server). Empty = none.
+    var openAIBaseURL = ""
+    var openAIKey = ""
+    var toolRules: [String: ToolRule] = [:]
+    var modelProfiles: [String: ModelProfile] = [:]
+    var defaultGroups: [ToolGroup] = ToolGroup.allCases
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = SettingsData()
+        defaultModel = try c.decodeIfPresent(String.self, forKey: .defaultModel) ?? d.defaultModel
+        utilityModel = try c.decodeIfPresent(String.self, forKey: .utilityModel) ?? d.utilityModel
+        subagentModel = try c.decodeIfPresent(String.self, forKey: .subagentModel) ?? d.subagentModel
+        defaultEffort = try c.decodeIfPresent(Effort.self, forKey: .defaultEffort) ?? d.defaultEffort
+        defaultPermission = try c.decodeIfPresent(PermissionMode.self, forKey: .defaultPermission) ?? d.defaultPermission
+        defaultNumCtx = try c.decodeIfPresent(Int.self, forKey: .defaultNumCtx) ?? d.defaultNumCtx
+        defaultWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .defaultWorkingDirectory) ?? d.defaultWorkingDirectory
+        maxSteps = try c.decodeIfPresent(Int.self, forKey: .maxSteps) ?? d.maxSteps
+        keepAliveMinutes = try c.decodeIfPresent(Int.self, forKey: .keepAliveMinutes) ?? d.keepAliveMinutes
+        digestWeb = try c.decodeIfPresent(Bool.self, forKey: .digestWeb) ?? d.digestWeb
+        openAIBaseURL = try c.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? d.openAIBaseURL
+        openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? d.openAIKey
+        toolRules = try c.decodeIfPresent([String: ToolRule].self, forKey: .toolRules) ?? d.toolRules
+        modelProfiles = try c.decodeIfPresent([String: ModelProfile].self, forKey: .modelProfiles) ?? d.modelProfiles
+        defaultGroups = try c.decodeIfPresent([ToolGroup].self, forKey: .defaultGroups) ?? d.defaultGroups
+    }
+}
+
+@MainActor
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+
+    var v: SettingsData { didSet { publish() } }
+
+    /// Copies the settings the network clients read into their own (non-actor) storage.
+    private func publish() {
+        ChatRequest.defaultKeepAlive = "\(v.keepAliveMinutes)m"
+        OpenAIClient.baseURL = openAIOverride ?? v.openAIBaseURL
+        OpenAIClient.apiKey = v.openAIKey
+    }
+    /// Launch-argument override of the context length (testing only, never saved).
+    @ObservationIgnored var ctxOverride: Int?
+    /// Launch-argument override of the helper model used for web digests (testing only, never saved).
+    @ObservationIgnored var helperOverride: String?
+    /// Launch-argument override of the OpenAI-compatible server URL (testing only, never saved).
+    @ObservationIgnored var openAIOverride: String? { didSet { publish() } }
+
+    static let supportDirectory: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Hearth", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static var fileURL: URL { supportDirectory.appendingPathComponent("settings.json") }
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.fileURL), let s = try? JSONDecoder().decode(SettingsData.self, from: data) {
+            v = s
+        } else {
+            v = SettingsData()
+        }
+        publish()
+    }
+
+    func save() {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(v) { try? data.write(to: Self.fileURL, options: .atomic) }
+    }
+
+    /// Folder new sessions work in. Created on first use.
+    var workingDirectory: URL {
+        let path = v.defaultWorkingDirectory.isEmpty ? NSHomeDirectory() + "/Hearth" : (v.defaultWorkingDirectory as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// Context length is per model (not per session): two sessions asking the same model for different
+    /// context sizes would make Ollama reload it on every turn.
+    func numCtx(for model: String, details: ModelDetails? = nil) -> Int {
+        let wanted = ctxOverride ?? v.modelProfiles[model]?.numCtx ?? v.defaultNumCtx
+        if let limit = details?.contextLength, limit > 0 { return min(wanted, limit) }
+        return wanted
+    }
+
+    func rule(for tool: String) -> ToolRule { v.toolRules[tool] ?? .followMode }
+
+    /// The session's mode, capped by the model's maximum autonomy if one is set.
+    func effectiveMode(_ mode: PermissionMode, model: String) -> PermissionMode {
+        guard let cap = v.modelProfiles[model]?.maxPermission else { return mode }
+        return min(mode, cap)
+    }
+}

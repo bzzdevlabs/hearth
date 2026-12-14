@@ -1,0 +1,87 @@
+import Foundation
+
+/// Curated models for this class of machine (Apple Silicon, 32 GB unified memory).
+/// Researched 2026-12-13 from ollama.com tag pages (two passes; newest families first).
+/// Too large for 32 GB as Ollama tags, so not listed: Qwen4 35B-A3B (36 GB), Flint 1.1 (24 GB), Ornith 1.5 35B (23 GB). Sizes are download sizes; a loaded model needs
+/// roughly size + 2–5 GB for a 32k context.
+struct CatalogModel: Identifiable, Hashable {
+    enum Role: String { case main = "Main agent", coding = "Coding", small = "Small & fast", mid = "Mid-size", experimental = "Experimental" }
+    var tag: String
+    var name: String
+    var role: Role
+    var sizeGB: Double
+    var params: String
+    var quant: String
+    var context: Int
+    var tools: Bool
+    var thinking: Bool
+    var vision: Bool
+    var note: String
+    var recommended = false
+    var id: String { tag }
+}
+
+enum ModelCatalog {
+    /// Default model for new sessions when installed.
+    static let defaultMain = "inkling-2-mini:26b-a5b-nvfp4"
+    /// Default model for titles and cheap subagents when installed.
+    static let defaultSmall = "qwen3.5:4b-q4_K_M"
+
+    static let entries: [CatalogModel] = [
+        // Main agent. "Measured" figures come from scripts/bench.py on an M1 Pro 32 GB (13 Dec 2026, Ollama 0.40.22,
+        // 32k context, 14 tool-use tasks per run).
+        CatalogModel(tag: "inkling-2-mini:26b-a5b-nvfp4", name: "Inkling 2 Mini", role: .main, sizeGB: 20,
+                     params: "26B MoE (5.4B active)", quant: "NVFP4 (MLX)", context: 1_000_000, tools: true, thinking: true, vision: true,
+                     note: "Released Nov 2026. Best measured here: 42 of 42 tool-use tasks over three runs, no malformed calls, 27 tok/s, prompt cache reused between turns, vision. Heavy: 22 GB in memory at 32k context, so close other big apps. Needs Ollama 0.40.22. Reasoning Off only hides the thinking; it still costs the same tokens.",
+                     recommended: true),
+        CatalogModel(tag: "nemotron-3.5-lightning:30b-a3b-nvfp4", name: "Nemotron 3.5 Lightning", role: .main, sizeGB: 19,
+                     params: "30B MoE (3B active)", quant: "NVFP4 (MLX)", context: 262_144, tools: true, thinking: true, vision: false,
+                     note: "Released Aug 2026. Measured here: 13 of 14 tasks (one run), 34 tok/s, 19 GB in memory. Fastest of the large models, but the prompt cache was not reused between turns, so long agent sessions re-read the whole context each step. Text only."),
+        CatalogModel(tag: "muse-glimmer:30b-nvfp4", name: "Muse Glimmer 30B", role: .main, sizeGB: 17,
+                     params: "30B", quant: "NVFP4 (MLX)", context: 131_072, tools: true, thinking: true, vision: true,
+                     note: "Released Aug 2026. Measured here: 13 of 14 tasks (one run) but only 8 tok/s and 60 tok/s prompt reading, 17 GB in memory. Accurate, too slow on this Mac for interactive work."),
+        CatalogModel(tag: "gemma4:26b-a4b-it-qat", name: "Gemma 4 26B-A4B (QAT)", role: .main, sizeGB: 16,
+                     params: "26B MoE (~4B active)", quant: "QAT 4-bit", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Apr 2026. Measured here: 37 of 42 tasks over three runs (trips on nested arguments), 29 tok/s, about 16 GB in memory. The lighter choice when Inkling 2 Mini leaves too little memory for other apps."),
+        CatalogModel(tag: "qwen3.8:27b-q4_K_M", name: "Qwen3.8 27B", role: .coding, sizeGB: 18,
+                     params: "27B dense", quant: "Q4_K_M", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Aug 2026. Highest expected coding quality that fits, but dense: roughly 8–12 tok/s here. For hard problems when slow output is acceptable."),
+        CatalogModel(tag: "mimo-v2.6:9b-q8_0", name: "MiMo V2.6 9B", role: .coding, sizeGB: 10,
+                     params: "9B", quant: "Q8_0", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Sep 2026. Compact model distilled for code and agent workflows."),
+        CatalogModel(tag: "bonsai-2:27b", name: "Bonsai 2 27B (ternary)", role: .mid, sizeGB: 8.3,
+                     params: "27B", quant: "ternary (q2_0)", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Sep 2026. A 27B model compressed to 8 GB with ternary weights; vendor claims ~98% of the original quality. Leaves room for several sessions and a helper model."),
+        CatalogModel(tag: "gemma4:12b-it-q4_K_M", name: "Gemma 4 12B", role: .mid, sizeGB: 8.0,
+                     params: "12B", quant: "Q4_K_M", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Apr 2026. Balance when memory is tight; also a lighter vision option. Not measured here."),
+        CatalogModel(tag: "nemotron-3.5-bolt:e4b-q8_0", name: "Nemotron 3.5 Bolt E4B", role: .mid, sizeGB: 9.8,
+                     params: "E4B", quant: "Q8_0", context: 131_072, tools: true, thinking: true, vision: true,
+                     note: "Released Oct 2026. Small multimodal agent model at 8-bit precision."),
+        CatalogModel(tag: "bonsai-2:9b", name: "Bonsai 2 9B (ternary)", role: .small, sizeGB: 3.2,
+                     params: "9B", quant: "ternary (q2_0)", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Oct 2026. Measured here: 13 of 14 tasks (one run), 23 tok/s, 3.2 GB. Same accuracy as Qwen3.5 4B but slower."),
+        CatalogModel(tag: "qwen3.5:4b-q4_K_M", name: "Qwen3.5 4B", role: .small, sizeGB: 3.3,
+                     params: "4B", quant: "Q4_K_M", context: 262_144, tools: true, thinking: true, vision: true,
+                     note: "Released Mar 2026. Measured here: 13 of 14 tasks (one run), 33 tok/s, 3.8 GB in memory. Best small model tested: quick sessions, titles and cheap subagents.",
+                     recommended: true),
+        CatalogModel(tag: "lfm3:1.7b-q4_K_M", name: "LFM3 1.7B", role: .small, sizeGB: 1.1,
+                     params: "1.7B", quant: "Q4_K_M", context: 262_144, tools: true, thinking: true, vision: false,
+                     note: "Released Oct 2026. Tiny and very fast; fine for titles, not for complex reasoning. Text only."),
+    ]
+
+    /// Physical memory in GB.
+    static var machineMemoryGB: Double { Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 }
+
+    enum Fit { case comfortable, tight, tooLarge }
+
+    /// Rough fit estimate: weights + context overhead against ~78% of unified memory.
+    /// Calibrated on an M1 Pro 32 GB: a 20 GB model loads to 22 GB and runs, with little room to spare.
+    static func fit(sizeGB: Double) -> Fit {
+        let budget = machineMemoryGB * 0.78
+        let need = sizeGB + 3
+        if need <= budget * 0.80 { return .comfortable }
+        if need <= budget { return .tight }
+        return .tooLarge
+    }
+}
