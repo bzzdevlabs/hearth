@@ -22,7 +22,7 @@ struct ChatView: View {
                 }
                 ComposerView(session: session)
             }
-            .frame(maxWidth: 820)
+            .frame(maxWidth: 780)
             .padding(.horizontal, 16)
             .padding(.bottom, 14)
             .padding(.top, 6)
@@ -34,165 +34,713 @@ struct ChatView: View {
 
 // MARK: - Transcript
 
+/// Lets rows tell the transcript that the user is expanding or collapsing something, so it stops
+/// following the stream instead of pulling the row that was just clicked away from the pointer.
+struct TranscriptExpandAction {
+    var action: () -> Void = {}
+    func callAsFunction() { action() }
+}
+
+private struct TranscriptExpandKey: EnvironmentKey {
+    static let defaultValue = TranscriptExpandAction()
+}
+
+extension EnvironmentValues {
+    var transcriptWillExpand: TranscriptExpandAction {
+        get { self[TranscriptExpandKey.self] }
+        set { self[TranscriptExpandKey.self] = newValue }
+    }
+}
+
+/// Scroll state kept out of SwiftUI state, so watching the scroll position causes no re-render.
+private final class FollowTracker {
+    var following = true
+    /// Until then, scroll changes come from our own `scrollTo` and are not the user's.
+    var programmaticUntil = Date.distantPast
+}
+
 private struct TranscriptView: View {
     let session: Session
+    @State private var tracker = FollowTracker()
+    @State private var showJump = false
+
+    private static let bottomID = "transcript-bottom"
 
     var body: some View {
+        let all = session.messages
+        let tailStart = session.isBusy ? TranscriptBuilder.openTailStart(all) : all.count
+        let entries = TranscriptBuilder.build(all[..<tailStart])
+        let tail = Array(all[tailStart...])
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(session.messages) { message in
-                        if !message.hidden && message.role != .tool && message.role != .system {
-                            MessageRow(message: message, session: session)
-                                .equatable()
-                        }
+                    ForEach(entries) { entry in
+                        EntryRow(entry: entry, session: session).equatable()
                     }
-                    LiveRow(session: session)
-                    Color.clear.frame(height: 1).id("bottom")
+                    LiveRow(session: session, tail: tail)
+                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
-                .frame(maxWidth: 820, alignment: .leading)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 18)
+                .frame(maxWidth: 740, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 20)
                 .frame(maxWidth: .infinity)
+                .background(ScrollWatch { change in update(change, proxy) })
             }
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: session.messages.count) {
-                if session.messages.last?.role == .user {
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .modifier(InitialBottomAnchor())
+            .onAppear {
+                tracker.following = true
+                scrollToBottom(proxy)
+                DispatchQueue.main.async { scrollToBottom(proxy) }
+                if let after = Automation.value("--scroll-up-after").flatMap(Double.init), let first = entries.first?.id {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + after) {
+                        tracker.following = false
+                        proxy.scrollTo(first, anchor: .top)
+                    }
                 }
+            }
+            .onChange(of: session.messages.count) {
+                // The user sent a message: always go to the bottom and follow the reply.
+                if session.messages.last?.role == .user {
+                    tracker.following = true
+                    if showJump { showJump = false }
+                    scrollToBottom(proxy)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showJump {
+                    Button {
+                        tracker.following = true
+                        showJump = false
+                        scrollToBottom(proxy)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color(nsColor: .controlBackgroundColor)))
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.14)))
+                            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Jump to the latest message")
+                    .padding(.bottom, 10)
+                }
+            }
+            .environment(\.transcriptWillExpand, TranscriptExpandAction {
+                // Expanding something while the reply streams: stop following, so the clicked row
+                // stays under the pointer instead of being scrolled up by the stream.
+                if session.isBusy { tracker.following = false }
+            })
+        }
+        // Nothing of the transcript is drawn (or hit) outside its own frame, e.g. under the toolbar.
+        .clipped()
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        tracker.programmaticUntil = Date().addingTimeInterval(0.25)
+        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+    }
+
+    /// Follow the bottom only while the user is there: a scroll by the user away from the bottom
+    /// stops following, coming back to the bottom resumes it. Growth of the content (streaming)
+    /// or a smaller viewport (composer, approval card) keeps the bottom in view only while following.
+    private func update(_ c: ScrollWatch.Change, _ proxy: ScrollViewProxy) {
+        let ours = Date() < tracker.programmaticUntil
+        if c.distanceFromBottom <= 30 {
+            tracker.following = true
+        } else if c.userScrolling || (c.kind == .scrolled && !ours) {
+            tracker.following = false
+        } else if tracker.following, c.kind != .scrolled {
+            // Content grew below, or the viewport shrank: keep the bottom in view, in the same
+            // layout pass (no frame is drawn at the old position) and without animation.
+            tracker.programmaticUntil = Date().addingTimeInterval(0.25)
+            c.pinToBottom()
+            return
+        }
+        let jump = c.distanceFromBottom > 60 && !tracker.following
+        if jump != showJump { DispatchQueue.main.async { showJump = jump } }
+    }
+}
+
+/// Watches the enclosing AppKit scroll view: where the visible area is relative to the bottom, and
+/// whether a change comes from the user (live scrolling), from new content, or from a resize.
+private struct ScrollWatch: NSViewRepresentable {
+    struct Change {
+        enum Kind { case scrolled, contentResized, viewportResized }
+        var distanceFromBottom: CGFloat
+        var userScrolling: Bool
+        var kind: Kind
+        var pinToBottom: () -> Void
+    }
+
+    let onChange: (Change) -> Void
+
+    func makeNSView(context: Context) -> WatchView {
+        let v = WatchView()
+        v.onChange = onChange
+        return v
+    }
+
+    func updateNSView(_ v: WatchView, context: Context) { v.onChange = onChange }
+
+    final class WatchView: NSView {
+        var onChange: ((Change) -> Void)?
+        private weak var scrollView: NSScrollView?
+        private var live = false
+        private var lastDocHeight: CGFloat = -1
+        private var lastClipHeight: CGFloat = -1
+
+        // Never takes clicks.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let sv = enclosingScrollView, sv !== scrollView else { return }
+            let nc = NotificationCenter.default
+            nc.removeObserver(self)
+            scrollView = sv
+            sv.contentView.postsBoundsChangedNotifications = true
+            sv.contentView.postsFrameChangedNotifications = true
+            nc.addObserver(self, selector: #selector(changed), name: NSView.boundsDidChangeNotification, object: sv.contentView)
+            nc.addObserver(self, selector: #selector(changed), name: NSView.frameDidChangeNotification, object: sv.contentView)
+            if let doc = sv.documentView {
+                doc.postsFrameChangedNotifications = true
+                nc.addObserver(self, selector: #selector(changed), name: NSView.frameDidChangeNotification, object: doc)
+            }
+            nc.addObserver(self, selector: #selector(liveStart), name: NSScrollView.willStartLiveScrollNotification, object: sv)
+            nc.addObserver(self, selector: #selector(liveEnd), name: NSScrollView.didEndLiveScrollNotification, object: sv)
+        }
+
+        deinit { NotificationCenter.default.removeObserver(self) }
+
+        @objc private func liveStart() { live = true; changed() }
+        @objc private func liveEnd() { live = false; changed() }
+
+        @objc private func changed() {
+            guard let sv = scrollView, let doc = sv.documentView else { return }
+            let clip = sv.contentView.bounds
+            let docHeight = doc.frame.height
+            let distance = doc.isFlipped ? docHeight - clip.maxY : clip.minY
+            var kind = Change.Kind.scrolled
+            if abs(docHeight - lastDocHeight) > 0.5 { kind = .contentResized }
+            else if abs(clip.height - lastClipHeight) > 0.5 { kind = .viewportResized }
+            lastDocHeight = docHeight
+            lastClipHeight = clip.height
+            onChange?(Change(distanceFromBottom: distance, userScrolling: live, kind: kind) { [weak self] in self?.pinToBottom() })
+        }
+
+        private var pinning = false
+
+        /// Scroll the clip view so the end of the document is visible.
+        func pinToBottom() {
+            guard !pinning, let sv = scrollView, let doc = sv.documentView else { return }
+            pinning = true
+            defer { pinning = false }
+            let clip = sv.contentView
+            let maxY = max(0, doc.frame.height - clip.bounds.height)
+            let y = doc.isFlipped ? maxY : 0
+            if abs(clip.bounds.origin.y - y) > 0.5 {
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+                sv.reflectScrolledClipView(clip)
             }
         }
     }
 }
 
-/// The message being generated. Its own view so streaming re-renders only this row.
+/// Start at the bottom. On macOS 15 and later only the initial position is anchored (anchoring
+/// size changes too would move what the user is reading whenever the transcript grows).
+private struct InitialBottomAnchor: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            content
+        }
+    }
+}
+
+private struct EntryRow: View, Equatable {
+    let entry: TranscriptEntry
+    let session: Session
+
+    static func == (a: EntryRow, b: EntryRow) -> Bool { a.entry == b.entry }
+
+    var body: some View {
+        switch entry {
+        case .user(let m): UserBubble(message: m)
+        case .assistant(let m): AssistantText(message: m, session: session, streaming: false)
+        case .steps(let g): StepsView(group: g, session: session, live: false)
+        }
+    }
+}
+
+/// The turn in progress: the steps of the current turn that already finished plus the message being
+/// generated. Its own view so streaming re-renders only this row.
 private struct LiveRow: View {
     let session: Session
+    let tail: [ChatMessage]
 
     var body: some View {
-        if let live = session.live {
-            VStack(alignment: .leading, spacing: 10) {
-                AssistantBody(message: live, session: session, streaming: true)
-                if session.state == .running {
-                    HStack(spacing: 7) {
-                        ProgressView().controlSize(.small).scaleEffect(0.75)
-                        Text(session.statusText.isEmpty ? "Working…" : session.statusText)
-                            .lineLimit(1)
-                        if let start = session.liveStartedAt, session.liveTokens > 8 {
-                            let rate = Double(session.liveTokens) / max(Date().timeIntervalSince(start), 0.2)
-                            Text(String(format: "· %.0f tok/s", rate)).monospacedDigit()
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        let live = session.live
+        let entries = TranscriptBuilder.build(live.map { tail + [$0] } ?? tail)
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(entries) { entry in
+                switch entry {
+                case .user(let m): UserBubble(message: m)
+                case .assistant(let m): AssistantText(message: m, session: session, streaming: m.id == live?.id)
+                case .steps(let g): StepsView(group: g, session: session, live: true)
                 }
             }
-        } else if session.state == .running {
-            HStack(spacing: 7) {
-                ProgressView().controlSize(.small).scaleEffect(0.75)
-                Text(session.statusText.isEmpty ? "Working…" : session.statusText)
+            if session.state == .running, showsStatus(live) {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.mini)
+                    Text(session.statusText.isEmpty ? "Working…" : session.statusText)
+                        .lineLimit(1)
+                    if let start = session.liveStartedAt, session.liveTokens > 8 {
+                        let rate = Double(session.liveTokens) / max(Date().timeIntervalSince(start), 0.2)
+                        Text(String(format: "· %.0f tok/s", rate)).monospacedDigit().foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The status line is shown unless something more specific already shows progress
+    /// (streaming reasoning or text, or a running step with its own spinner).
+    private func showsStatus(_ live: ChatMessage?) -> Bool {
+        guard let live else { return true }
+        if live.toolCalls.contains(where: { $0.status == .running || $0.status == .awaitingApproval }) { return false }
+        if live.toolCalls.isEmpty, !live.thinking.isEmpty || !live.content.isEmpty { return false }
+        return true
     }
 }
 
-struct MessageRow: View, Equatable {
+// MARK: - Messages
+
+private struct UserBubble: View {
     let message: ChatMessage
-    let session: Session
-
-    static func == (a: MessageRow, b: MessageRow) -> Bool { a.message == b.message }
 
     var body: some View {
-        switch message.role {
-        case .user:
-            HStack {
-                Spacer(minLength: 60)
-                VStack(alignment: .trailing, spacing: 6) {
-                    if !message.images.isEmpty { ImageStrip(images: message.images) }
-                    if !message.content.isEmpty {
-                        Text(message.content)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.07)))
-                    }
+        HStack {
+            Spacer(minLength: 60)
+            VStack(alignment: .trailing, spacing: 6) {
+                if !message.images.isEmpty { ImageStrip(images: message.images) }
+                if !message.content.isEmpty {
+                    Text(message.content)
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.06)))
                 }
             }
-        default:
-            AssistantBody(message: message, session: session, streaming: false)
         }
+        .padding(.top, 4)
     }
 }
 
-private struct AssistantBody: View {
+/// Reasoning line + rich text of one assistant message.
+private struct AssistantText: View {
     let message: ChatMessage
     let session: Session
     let streaming: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let hasText = TranscriptBuilder.hasText(message)
+        VStack(alignment: .leading, spacing: 8) {
             if !message.thinking.isEmpty {
-                ThinkingView(text: message.thinking, active: streaming && message.content.isEmpty && message.toolCalls.isEmpty)
+                ReasoningLine(key: "r-" + message.id.uuidString, text: message.thinking,
+                              active: streaming && !hasText && message.toolCalls.isEmpty, session: session)
             }
-            if !message.content.isEmpty {
+            if hasText {
                 MarkdownView(message.content, streaming: streaming)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ForEach(message.toolCalls) { call in
-                ToolCallCard(call: call, session: session)
-            }
-            if !streaming, let s = message.stats, message.toolCalls.isEmpty, s.outputTokens > 0 {
-                Text(String(format: "%d tokens · %.0f tok/s · %.1fs", s.outputTokens, s.tokensPerSecond, s.totalSeconds))
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                if !streaming { MessageFooter(message: message) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-private struct ThinkingView: View {
-    let text: String
-    let active: Bool
-    @State private var expanded = false
+private struct MessageFooter: View {
+    let message: ChatMessage
+    @State private var copied = false
 
     var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(message.content, forType: .string)
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11.5))
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(copied ? Color.green : Color.secondary)
+            .help("Copy message")
+            if let s = message.stats, s.outputTokens > 0 {
+                Text(String(format: "%d tokens · %.0f tok/s · %.1f s", s.outputTokens, s.tokensPerSecond, s.totalSeconds))
+                    .monospacedDigit()
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.tertiary)
+    }
+}
+
+/// The model's reasoning as one muted line; expands to the full text.
+private struct ReasoningLine: View {
+    let key: String
+    let text: String
+    let active: Bool
+    let session: Session
+    @Environment(\.transcriptWillExpand) private var willExpand
+
+    var body: some View {
+        let expanded = session.expandedSteps.contains(key)
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                expanded.toggle()
+                if !expanded { willExpand() }
+                session.expandedSteps.formSymmetricDifference([key])
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                    Text(active ? "Reasoning…" : "Reasoning")
-                    if !expanded {
-                        Text(preview).lineLimit(1).foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    if active {
+                        Text("Thinking").foregroundStyle(.secondary)
+                        if !expanded {
+                            Text(tail).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head)
+                        }
+                    } else {
+                        Text(summary).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Spacer(minLength: 0)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.callout)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(expanded ? "Hide reasoning" : "Show reasoning")
             if expanded {
                 Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(.callout)
+                    .lineSpacing(2)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 2) }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 2) }
             }
         }
     }
 
-    private var preview: String {
-        // Show the tail while it streams, so the line visibly moves.
-        let t = text.suffix(140).replacingOccurrences(of: "\n", with: " ")
-        return active ? "…" + t.suffix(90) : String(text.prefix(90)).replacingOccurrences(of: "\n", with: " ")
+    /// Last words while it streams, so the line visibly moves.
+    private var tail: String {
+        String(text.suffix(160)).replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// First sentence of the reasoning.
+    private var summary: String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var end = t.endIndex
+        if let nl = t.firstIndex(of: "\n") { end = nl }
+        for mark in [". ", "? ", "! "] {
+            if let r = t.range(of: mark), r.lowerBound < end { end = t.index(after: r.lowerBound) }
+        }
+        var first = String(t[..<end]).trimmingCharacters(in: .whitespaces)
+        // "The user wants me to:" says nothing; show the start of what follows as well.
+        if first.hasSuffix(":") || first.count < 24 {
+            first = String(t.prefix(160)).replacingOccurrences(of: "\n", with: " ")
+        }
+        return first.isEmpty ? "Reasoning" : first
+    }
+}
+
+// MARK: - Steps
+
+/// Consecutive tool calls of a turn as one muted, expandable row. File writes and widgets stay
+/// visible under it.
+private struct StepsView: View {
+    let group: StepGroup
+    let session: Session
+    let live: Bool
+    @Environment(\.transcriptWillExpand) private var willExpand
+    /// `--expand-steps` (automation): groups start expanded.
+    private static let expandAll = Automation.flag("--expand-steps")
+
+    var body: some View {
+        let calls = group.calls
+        let expanded = session.expandedSteps.contains(group.id) != Self.expandAll
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                if !expanded { willExpand() }
+                session.expandedSteps.formSymmetricDifference([group.id])
+            } label: {
+                summaryLine(calls, expanded: expanded)
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(group.parts) { part in
+                        switch part {
+                        case .thought(let id, let text):
+                            ReasoningLine(key: id, text: text, active: false, session: session)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 10)
+                        case .call(let id, let call):
+                            StepRow(key: "c-" + id, call: call, session: session)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.025)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+            }
+
+            outputs
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func summaryLine(_ calls: [ToolCall], expanded: Bool) -> some View {
+        let current = live ? calls.last(where: { $0.status == .running || $0.status == .awaitingApproval }) : nil
+        let failed = calls.filter { $0.status == .failed }.count
+        let denied = calls.filter { $0.status == .denied }.count
+        let finished = calls.filter { $0.status != .running && $0.status != .awaitingApproval && $0.status != .pending }
+        return HStack(spacing: 6) {
+            if let current {
+                if current.status == .awaitingApproval {
+                    Image(systemName: "hand.raised.fill").foregroundStyle(.orange).font(.caption)
+                    Text("Waiting for approval: " + StepSummary.title(current)).lineLimit(1).truncationMode(.middle)
+                } else {
+                    ProgressView().controlSize(.mini)
+                    Text(StepSummary.title(current)).lineLimit(1).truncationMode(.middle)
+                }
+                if !finished.isEmpty {
+                    Text("· " + StepSummary.text(finished)).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            } else {
+                Text(calls.count == 1 ? StepSummary.title(calls[0]) : StepSummary.text(calls))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if failed > 0 {
+                Label("\(failed) failed", systemImage: "xmark.circle.fill")
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if denied > 0 {
+                Label("\(denied) denied", systemImage: "nosign")
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
+    }
+
+    /// File chips (one per file, latest change) and widgets.
+    @ViewBuilder private var outputs: some View {
+        let items = outputItems
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(items, id: \.id) { item in
+                    if let change = item.change {
+                        FileChip(change: change, session: session)
+                    } else if let widget = item.widget {
+                        WidgetView(widget: widget, onPrompt: { session.draft = $0 },
+                                   onOpen: { session.openArtifact("widget:" + item.id) })
+                    }
+                }
+            }
+        }
+    }
+
+    private struct Output { let id: String; var change: FileChange?; var widget: WidgetPayload? }
+
+    private var outputItems: [Output] {
+        var out: [Output] = []
+        var byPath: [String: Int] = [:]
+        for part in group.parts {
+            guard case .call(let id, let call) = part else { continue }
+            if let change = FileChange(call) {
+                if let i = byPath[change.rawPath] {
+                    var merged = change
+                    merged.created = out[i].change?.created ?? change.created
+                    if merged.isEdit, let prev = out[i].change {
+                        merged.added += prev.added
+                        merged.removed += prev.removed
+                        merged.isEdit = prev.isEdit
+                    }
+                    out[i].change = merged
+                } else {
+                    byPath[change.rawPath] = out.count
+                    out.append(Output(id: id, change: change))
+                }
+            } else if let w = call.widget {
+                out.append(Output(id: id, widget: w))
+            }
+        }
+        return out
+    }
+}
+
+/// "Created notes.md +42" — opens the file in the artifacts pane.
+private struct FileChip: View {
+    let change: FileChange
+    let session: Session
+
+    var body: some View {
+        Button {
+            session.openArtifact(ArtifactIndex.id(forFile: change.rawPath, in: session))
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "doc.text")
+                    .foregroundStyle(.secondary)
+                Text(change.verb).foregroundStyle(.secondary)
+                Text(change.fileName).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                if change.added > 0 { Text("+\(change.added)").foregroundStyle(.green).monospacedDigit() }
+                if change.removed > 0 { Text("−\(change.removed)").foregroundStyle(.red).monospacedDigit() }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.callout)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.035)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.09)))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Open \(change.rawPath) in the side pane")
+    }
+}
+
+/// One step inside an expanded group: status, name, duration; expands to arguments and result.
+private struct StepRow: View {
+    let key: String
+    let call: ToolCall
+    let session: Session
+    @State private var fullResult = false
+
+    var body: some View {
+        let expanded = session.expandedSteps.contains(key)
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                session.expandedSteps.formSymmetricDifference([key])
+            } label: {
+                HStack(spacing: 8) {
+                    status.frame(width: 16)
+                    Text(StepSummary.title(call))
+                        .foregroundStyle(call.status == .failed ? Color.red : Color.primary.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if let d = call.duration, d >= 0.1 {
+                        Text(StepSummary.duration(d)).font(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .font(.callout)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded { details }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch call.status {
+        case .pending: Image(systemName: "circle.dotted").foregroundStyle(.tertiary).font(.caption)
+        case .awaitingApproval: Image(systemName: "hand.raised.fill").foregroundStyle(.orange).font(.caption)
+        case .running: ProgressView().controlSize(.mini)
+        case .done:
+            Image(systemName: ToolRegistry.find(call.name)?.group.symbol ?? "checkmark")
+                .foregroundStyle(.secondary).font(.caption)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.caption)
+        case .denied: Image(systemName: "nosign").foregroundStyle(.orange).font(.caption)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(call.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if call.status == .denied { Text("· denied").font(.caption).foregroundStyle(.orange) }
+                if call.status == .failed { Text("· failed").font(.caption).foregroundStyle(.red) }
+            }
+            if call.label != nil, let p = call.preview {
+                Text(p).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Text(call.arguments.jsonString(pretty: true).clipped(4000))
+                .font(.system(size: 11.5, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+            if let result = call.result {
+                Text("Result").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                // No nested vertical scroll view inside the transcript: long results are cut and
+                // can be shown in full on demand.
+                let shown = fullResult ? result.clipped(60_000) : Self.head(result)
+                Text(shown)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(call.status == .failed ? Color.red : Color.primary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+                if shown.count < result.count || fullResult {
+                    Button(fullResult ? "Show less" : "Show all \(FileChange.lines(result)) lines") { fullResult.toggle() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+            }
+        }
+        .padding(.leading, 34)
+        .padding(.trailing, 10)
+        .padding(.bottom, 10)
+    }
+
+    /// First 14 lines / 1,500 characters.
+    static func head(_ s: String) -> String {
+        var count = 0
+        var end = s.endIndex
+        for i in s.indices where s[i] == "\n" {
+            count += 1
+            if count == 14 { end = i; break }
+        }
+        let cut = String(s[..<end])
+        return cut.count > 1500 ? String(cut.prefix(1500)) : cut
     }
 }
 
@@ -210,96 +758,6 @@ private struct ImageStrip: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Tool call card
-
-struct ToolCallCard: View {
-    let call: ToolCall
-    let session: Session
-    @State private var expanded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { expanded.toggle() } label: { header }
-                    .buttonStyle(.plain)
-                if expanded { details }
-            }
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-
-            if let widget = call.widget {
-                WidgetView(widget: widget) { prompt in
-                    session.draft = prompt
-                }
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: ToolRegistry.find(call.name)?.group.symbol ?? "wrench.and.screwdriver")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            Text(call.label ?? call.preview ?? call.name)
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            if let d = call.duration, d >= 0.1 {
-                Text(d < 10 ? String(format: "%.1fs", d) : String(format: "%.0fs", d))
-                    .font(.caption2).monospacedDigit().foregroundStyle(.tertiary)
-            }
-            status
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .rotationEffect(.degrees(expanded ? 90 : 0))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private var status: some View {
-        switch call.status {
-        case .pending: Image(systemName: "circle.dotted").foregroundStyle(.tertiary).font(.caption)
-        case .awaitingApproval: Image(systemName: "hand.raised.fill").foregroundStyle(.orange).font(.caption)
-        case .running: ProgressView().controlSize(.small).scaleEffect(0.65).frame(width: 14, height: 14)
-        case .done: Image(systemName: "checkmark").foregroundStyle(.green).font(.caption.weight(.semibold))
-        case .failed: Image(systemName: "xmark").foregroundStyle(.red).font(.caption.weight(.semibold))
-        case .denied: Image(systemName: "nosign").foregroundStyle(.secondary).font(.caption)
-        }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            Group {
-                Text(call.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                if call.label != nil, let p = call.preview {
-                    Text(p).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                Text(call.arguments.jsonString(pretty: true).clipped(4000))
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .textSelection(.enabled)
-                if let result = call.result {
-                    Text("Result").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    ScrollView {
-                        Text(result.clipped(12_000))
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 220)
-                }
-            }
-            .padding(.horizontal, 10)
-        }
-        .padding(.bottom, 9)
     }
 }
 

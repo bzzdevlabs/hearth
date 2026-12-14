@@ -113,6 +113,14 @@ final class Session: Identifiable {
     var showBrowser = false
     var showInspector = false
     var unread = false
+    /// Artifacts pane (files the agent wrote, widgets it showed).
+    var showArtifacts = false
+    /// Artifact shown in the pane (see `ArtifactRef.id`); nil = the most recent one.
+    var artifactSelection: String?
+    /// Tab of the right-hand workspace pane.
+    var workspaceTab: WorkspaceTab = .files
+    /// Step groups the user expanded in the transcript (by group id).
+    var expandedSteps: Set<String> = []
 
     @ObservationIgnored var runTask: Task<Void, Never>?
     @ObservationIgnored private var browserStorage: BrowserController?

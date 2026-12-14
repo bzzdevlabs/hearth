@@ -9,7 +9,10 @@ import WebKit
 ///   --mode <readOnly|ask|acceptEdits|auto>
 ///   --effort <off|low|medium|high>
 ///   --workdir <path>
-///   --show <browser,tasks> open panes in that session
+///   --show <browser,tasks,artifacts> open panes in that session
+///   --window-width <pt>    resize the main window to this width
+///   --expand-steps         show the transcript's step groups expanded
+///   --scroll-up-after <s>  scroll the transcript to its top s seconds after it appears
 ///   --approve-after <s>    answer permission prompts with “Allow once” after s seconds
 ///   --open-models          open the Models window
 ///   --open-settings        open the Settings window
@@ -43,6 +46,12 @@ enum Automation {
         if flag("--open-settings") { openSettings() }
         if let tag = value("--remove") { await ModelStore.shared.delete(tag) }
         if let tag = value("--pull") { ModelStore.shared.startPull(tag) }
+        if let w = value("--window-width").flatMap(Double.init),
+           let win = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 500 }) {
+            var f = win.frame
+            f.size.width = w
+            win.setFrame(f, display: true)
+        }
 
         let args = CommandLine.arguments
         func values(_ key: String) -> [String] {
@@ -74,6 +83,7 @@ enum Automation {
             let show = value("--show") ?? ""
             if show.contains("browser") { session.showBrowser = true }
             if show.contains("tasks") { session.showInspector = true }
+            if show.contains("artifacts") { session.showArtifacts = true }
             session.send(prompt, images: images)
             images = []
         }

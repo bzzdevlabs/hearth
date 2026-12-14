@@ -177,32 +177,90 @@ private struct SessionRow: View {
 
 struct SessionView: View {
     @Bindable var session: Session
+    /// Width of the workspace pane (artifacts / browser), shared by all sessions.
+    @AppStorage("workspacePaneWidth") private var paneWidth: Double = 520
+    @State private var dragStart: Double?
+
+    // Plain SwiftUI columns in one hosting view (no HSplitView): every pane gets the same safe area
+    // and geometry, so what is drawn is exactly where clicks land.
+    static let chatMin: CGFloat = 400
+    static let paneMin: CGFloat = 320
+    static let inspectorWidth: CGFloat = 270
 
     var body: some View {
-        HSplitView {
-            ChatView(session: session)
-                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-            if session.showBrowser {
-                BrowserPane(controller: session.browser)
-                    .frame(minWidth: 360, idealWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if session.showInspector {
-                InspectorView(session: session)
-                    .frame(minWidth: 230, idealWidth: 280, maxWidth: 380, maxHeight: .infinity)
+        GeometryReader { geo in
+            let total = geo.size.width
+            let wantsPane = session.showArtifacts || session.showBrowser
+            // Tasks get their own column when it fits, otherwise they become a tab of the pane.
+            let inspectorColumn = session.showInspector
+                && (!wantsPane || total >= Self.chatMin + Self.paneMin + Self.inspectorWidth)
+            let tabs = workspaceTabs(foldTasks: session.showInspector && !inspectorColumn)
+            let room = total - (inspectorColumn ? Self.inspectorWidth + 1 : 0) - Self.chatMin - 7
+            let paneW = max(min(CGFloat(paneWidth), room), min(Self.paneMin, max(room, 260)))
+            HStack(spacing: 0) {
+                ChatView(session: session)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                if !tabs.isEmpty {
+                    resizeHandle(current: paneW, limit: max(room, Self.paneMin))
+                    WorkspacePane(session: session, tabs: tabs)
+                        .frame(width: paneW)
+                        .frame(maxHeight: .infinity)
+                }
+                if inspectorColumn {
+                    Divider()
+                    InspectorView(session: session)
+                        .frame(width: Self.inspectorWidth)
+                        .frame(maxHeight: .infinity)
+                }
             }
         }
+        .onChange(of: session.showBrowser) { _, on in if on { session.workspaceTab = .browser } }
+        .onChange(of: session.showArtifacts) { _, on in if on { session.workspaceTab = .files } }
         .navigationTitle(session.title)
         .navigationSubtitle(session.workingDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { chooseFolder() } label: { Label("Working folder", systemImage: "folder") }
                     .help("Working folder: \(session.workingDirectory.path)")
+                Toggle(isOn: $session.showArtifacts) { Label("Artifacts", systemImage: "doc.richtext") }
+                    .help("Show files and widgets the agent produced in this session")
                 Toggle(isOn: $session.showBrowser) { Label("Browser", systemImage: "safari") }
                     .help("Show the integrated browser (⇧⌘B)")
                 Toggle(isOn: $session.showInspector) { Label("Tasks", systemImage: "checklist") }
                     .help("Show tasks and activity (⇧⌘T)")
             }
         }
+    }
+
+    private func workspaceTabs(foldTasks: Bool) -> [WorkspaceTab] {
+        var tabs: [WorkspaceTab] = []
+        if session.showArtifacts { tabs.append(.files) }
+        if session.showBrowser { tabs.append(.browser) }
+        if foldTasks { tabs.append(.tasks) }
+        return tabs
+    }
+
+    /// A 7 pt wide strip with a hairline in the middle; dragging it resizes the pane.
+    private func resizeHandle(current: CGFloat, limit: CGFloat) -> some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(width: 1)
+            .frame(width: 7)
+            .frame(maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor))
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { v in
+                        let start = dragStart ?? Double(current)
+                        if dragStart == nil { dragStart = start }
+                        paneWidth = min(Double(limit), max(Double(Self.paneMin), start - Double(v.translation.width)))
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
     }
 
     private func chooseFolder() {
