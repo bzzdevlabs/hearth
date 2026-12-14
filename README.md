@@ -43,6 +43,21 @@ open build/Hearth.app
 `scripts/typecheck.sh` checks the sources without producing a binary. With the Command Line Tools
 alone the build uses the macOS 26 SDK (set `HEARTH_SDK` to choose another one).
 
+## Releases
+
+Pushing a version tag builds the app on GitHub's latest macOS runner and publishes
+`Hearth-<version>-<arch>.dmg` and `Hearth-<version>-<arch>.pkg` (for example
+`Hearth-0.1.0-arm64.dmg`) with their checksums in a GitHub release:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Nothing else triggers the pipeline. The same packages can be made locally with
+`scripts/build.sh` followed by `scripts/package.sh`. The app is signed ad hoc, not with a Developer
+ID, and is not notarised: on first launch macOS asks for confirmation in System Settings → Privacy
+& Security.
+
 ## Choosing a model
 
 `scripts/bench.py` runs 14 tool-use tasks plus speed and memory measurements against any installed

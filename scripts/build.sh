@@ -3,9 +3,19 @@
 # The macOS 27 SDK needs the SwiftUI macro plugin that ships only with Xcode, so build against 26.x.
 set -e
 cd "$(dirname "$0")/.."
-SDK=${HEARTH_SDK:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}
-[ -d "$SDK" ] || SDK=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26*.sdk | tail -1)
-SDKROOT="$SDK" swift build -c release 2>&1 | grep -vE "^\[|^Building|warning: unre" || true
+# HEARTH_VERSION sets the version written into the app (default 0.1.0); HEARTH_SDK picks the SDK.
+VERSION=${HEARTH_VERSION:-0.1.0}
+BUILD_NUMBER=${HEARTH_BUILD:-1}
+if [ -n "$HEARTH_SDK" ]; then
+  export SDKROOT="$HEARTH_SDK"
+elif [[ "$(xcode-select -p 2>/dev/null)" == /Library/Developer/CommandLineTools* ]]; then
+  # Command Line Tools only: pin the newest macOS 26 SDK. With Xcode selected, its own default SDK is used.
+  SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+  [ -d "$SDK" ] || SDK=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26*.sdk 2>/dev/null | tail -1)
+  [ -d "$SDK" ] && export SDKROOT="$SDK"
+fi
+rm -f .build/release/Hearth
+swift build -c release 2>&1 | grep -vE "^\[|^Building|warning: unre" || true
 BIN=.build/release/Hearth
 [ -x "$BIN" ] || { echo "build failed"; exit 1; }
 
@@ -14,7 +24,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Hearth"
 [ -f scripts/Hearth.icns ] && cp scripts/Hearth.icns "$APP/Contents/Resources/Hearth.icns"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -25,8 +35,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>Hearth</string>
     <key>CFBundleIconFile</key><string>Hearth</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -41,4 +51,4 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 strip -x "$APP/Contents/MacOS/Hearth" 2>/dev/null || true
 codesign --force --sign - "$APP" 2>/dev/null
-echo "built $APP ($(du -sh "$APP" | cut -f1))"
+echo "built $APP $VERSION ($(du -sh "$APP" | cut -f1))"
