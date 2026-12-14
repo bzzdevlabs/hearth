@@ -120,13 +120,15 @@ struct SidebarView: View {
     }
 
     private var modelSubtitle: String {
+        let loaded = models.running.count
+        let summary = "\(models.installed.count) installed" + (loaded > 0 ? " · \(loaded) loaded" : "")
+        // Models of the MLX server are usable even when Ollama is not there.
+        if !models.installed.isEmpty { return summary }
         switch models.serverState {
-        case .none: return "Starting Ollama…"
+        case .none: return "Starting model servers…"
         case .missing: return "Ollama not installed"
         case .failed: return "Ollama not reachable"
-        case .running:
-            let loaded = models.running.count
-            return "\(models.installed.count) installed" + (loaded > 0 ? " · \(loaded) loaded" : "")
+        case .running: return summary
         }
     }
 }

@@ -105,9 +105,9 @@ struct ComposerView: View {
                     let d = models.detailsByName[m.name]
                     let badges = [(d?.supportsTools ?? false) ? "tools" : nil, (d?.supportsThinking ?? false) ? "reasoning" : nil,
                                   (d?.supportsVision ?? false) ? "vision" : nil].compactMap { $0 }.joined(separator: ", ")
-                    Text(OpenAIClient.isRemote(m.name)
+                    Text(OpenAIClient.isRemote(m.name) && !OMLXServer.isMLX(m.name)
                          ? "\(OpenAIClient.modelID(m.name))   other server"
-                         : "\(m.name)   \(m.size.gigabytes)\(badges.isEmpty ? "" : " · " + badges)")
+                         : "\(OpenAIClient.modelID(m.name))   \(m.size.gigabytes)\(OMLXServer.isMLX(m.name) ? " · MLX" : "")\(badges.isEmpty ? "" : " · " + badges)")
                     if m.name == session.model { Image(systemName: "checkmark") }
                 }
             }

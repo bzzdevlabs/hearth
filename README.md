@@ -28,6 +28,10 @@ in Settings.
 - **Web digests**: when a small helper model is set, it reads fetched pages and the top search
   results in a throwaway context and hands the session's model a short answer with sources. One
   `web_search` call with a question replaces a search plus several page reads.
+- **Transcript and artifacts**: the tool calls of a turn fold into one line ("Ran 2 commands,
+  wrote 2 files"), reasoning into one expandable line, and written files appear as chips that open
+  in a side pane with a rendered preview (Markdown, HTML, images) or the source, next to the
+  session's widgets and browser.
 - **Monitoring**: tasks, recent steps with plain-words names, context use, token speed, all running
   sessions and the models held in memory.
 
