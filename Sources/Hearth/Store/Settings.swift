@@ -21,6 +21,12 @@ struct SettingsData: Codable, Equatable {
     var maxSteps = 40
     /// Minutes a model stays in memory after its last use. 0 = unload right after each reply.
     var keepAliveMinutes = 10
+    /// Key of Hearth's own MLX server, generated on first launch.
+    var mlxKey = ""
+    /// Upper limit of the MLX server's on-disk prompt cache.
+    var mlxCacheGB = 4
+    /// Keep the default model and the helper model in memory while Hearth is open.
+    var keepLoaded = true
     /// Let the helper model read web pages and hand the session's model a short digest.
     var digestWeb = true
     /// Optional second model server speaking the OpenAI API (oMLX, LM Studio, llama.cpp server). Empty = none.
@@ -44,6 +50,9 @@ struct SettingsData: Codable, Equatable {
         defaultWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .defaultWorkingDirectory) ?? d.defaultWorkingDirectory
         maxSteps = try c.decodeIfPresent(Int.self, forKey: .maxSteps) ?? d.maxSteps
         keepAliveMinutes = try c.decodeIfPresent(Int.self, forKey: .keepAliveMinutes) ?? d.keepAliveMinutes
+        mlxKey = try c.decodeIfPresent(String.self, forKey: .mlxKey) ?? d.mlxKey
+        mlxCacheGB = try c.decodeIfPresent(Int.self, forKey: .mlxCacheGB) ?? d.mlxCacheGB
+        keepLoaded = try c.decodeIfPresent(Bool.self, forKey: .keepLoaded) ?? d.keepLoaded
         digestWeb = try c.decodeIfPresent(Bool.self, forKey: .digestWeb) ?? d.digestWeb
         openAIBaseURL = try c.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? d.openAIBaseURL
         openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? d.openAIKey
@@ -65,6 +74,9 @@ final class AppSettings {
         ChatRequest.defaultKeepAlive = "\(v.keepAliveMinutes)m"
         OpenAIClient.baseURL = openAIOverride ?? v.openAIBaseURL
         OpenAIClient.apiKey = v.openAIKey
+        OMLXServer.apiKey = v.mlxKey
+        OMLXServer.cacheGB = v.mlxCacheGB
+        ChatRequest.pinned = v.keepLoaded && !v.utilityModel.isEmpty ? [v.utilityModel] : []
     }
     /// Launch-argument override of the context length (testing only, never saved).
     @ObservationIgnored var ctxOverride: Int?
@@ -87,6 +99,10 @@ final class AppSettings {
             v = s
         } else {
             v = SettingsData()
+        }
+        if v.mlxKey.isEmpty {
+            v.mlxKey = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+            save()
         }
         publish()
     }

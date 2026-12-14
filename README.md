@@ -3,9 +3,11 @@
 A native macOS app for agentic work with local models: chat sessions that use tools, show widgets,
 drive a built-in browser, delegate to subagents, and manage the models they run on.
 
-Hearth is written in SwiftUI with no third-party dependencies (about 8,500 lines). Models run in a
-local [Ollama](https://ollama.com) server, which the app starts and stops by itself; a second,
-OpenAI-compatible local server (oMLX, LM Studio, llama.cpp) can be added in Settings.
+Hearth is written in SwiftUI with no third-party dependencies. Models run in two local servers
+that the app starts and stops by itself: [Ollama](https://ollama.com), and
+[oMLX](https://github.com/jundot/omlx) for MLX models (its data stays in `~/.hearth`, apart from
+any oMLX you run yourself). One more OpenAI-compatible server (LM Studio, llama.cpp) can be added
+in Settings.
 
 ## What it does
 
@@ -17,8 +19,10 @@ OpenAI-compatible local server (oMLX, LM Studio, llama.cpp) can be added in Sett
 - **Permissions**: read-only, ask, accept edits or autonomous, per session and per model, with
   per-tool rules. Every call is rated by what it can do to the machine (read, write, execute,
   network, browser). The approval prompt always shows the real command, never only its description.
-- **Models**: a catalog with measured figures, download with progress, delete, unload, a memory
-  indicator that reports what is left for other apps, and per-model context and effort defaults.
+- **Models**: a catalog with measured figures, download with progress (Ollama library, or
+  Hugging Face for MLX models), delete, unload, a memory indicator that reports what is left for
+  other apps, and per-model context and effort defaults. The default model and the helper model
+  can stay loaded together so neither is reloaded in the middle of a task.
 - **Context management**: old tool results are trimmed and the conversation is summarised before
   the context fills up.
 - **Web digests**: when a small helper model is set, it reads fetched pages and the top search
@@ -30,7 +34,7 @@ OpenAI-compatible local server (oMLX, LM Studio, llama.cpp) can be added in Sett
 ## Requirements
 
 - macOS 14 or later on Apple Silicon
-- Ollama (`brew install ollama`)
+- Ollama (`brew install ollama`) and, for MLX models, oMLX (`brew install jundot/omlx/omlx`)
 - Swift toolchain: Xcode, or the Command Line Tools alone
 
 ## Build and run
@@ -75,10 +79,9 @@ Measured on a MacBook Pro M1 Pro with 32 GB, reasoning effort low, 32k context:
 | `qwen3.5:4b-q4_K_M` | 9 (timed out at 30 min) | 30 min | 18 tok/s | 3.8 GB |
 | `mimo-v2.6:9b-q4_K_M` | 5 (timed out at 30 min) | 30 min | 13 tok/s | about 8 GB |
 
-Inkling 2 Mini is the default. The Ollama build leaves little memory for other apps on a 32 GB
+Inkling 2 Mini is the default, in its 3-bit oQ3e build on the MLX server. The Ollama build leaves little memory for other apps on a 32 GB
 machine (7 % free at the median, memory-pressure warnings 28 % of the time during the task); the app
-says so when memory gets tight. The 3-bit oQ3e build served by [oMLX](https://github.com/jundot/omlx)
-did the same task with 21 % free and no warnings, at 12 % lower speed. On the 14 tool-use tasks it
+says so when memory gets tight. The oQ3e build did the same task with 21 % free and no warnings, at 12 % lower speed. On the 14 tool-use tasks it
 scored 39/42 over three seeds against 42/42, missing the same task each time (a system-prompt rule
 about the order of two calls).
 

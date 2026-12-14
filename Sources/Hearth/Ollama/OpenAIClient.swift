@@ -1,7 +1,8 @@
 import Foundation
 
-/// Chat backend for OpenAI-compatible local servers (oMLX, LM Studio, llama.cpp server, mlx servers).
-/// Models served this way are named "openai://<model id>" inside Hearth so they can sit next to Ollama models.
+/// Chat backend for OpenAI-compatible local servers. Two of them can sit next to Ollama:
+/// Hearth's built-in MLX server (models named "mlx://<id>", see OMLXServer) and one other server
+/// set in Settings (LM Studio, llama.cpp server...; models named "openai://<id>").
 final class OpenAIClient {
     static let shared = OpenAIClient()
     static let prefix = "openai://"
@@ -10,8 +11,20 @@ final class OpenAIClient {
     nonisolated(unsafe) static var baseURL = ""
     nonisolated(unsafe) static var apiKey = ""
 
-    static func isRemote(_ model: String) -> Bool { model.hasPrefix(prefix) }
-    static func modelID(_ model: String) -> String { isRemote(model) ? String(model.dropFirst(prefix.count)) : model }
+    /// True for every model that is not served by Ollama.
+    static func isRemote(_ model: String) -> Bool { model.hasPrefix(prefix) || OMLXServer.isMLX(model) }
+    /// The name without Hearth's server prefix.
+    static func modelID(_ model: String) -> String {
+        if model.hasPrefix(prefix) { return String(model.dropFirst(prefix.count)) }
+        if OMLXServer.isMLX(model) { return String(model.dropFirst(OMLXServer.prefix.count)) }
+        return model
+    }
+
+    /// Server address and key for a model.
+    private static func endpoint(for model: String?) -> (base: String, key: String) {
+        if let model, OMLXServer.isMLX(model) { return (OMLXServer.baseURL, OMLXServer.apiKey) }
+        return (baseURL, apiKey)
+    }
 
     private let session: URLSession
 
@@ -23,14 +36,15 @@ final class OpenAIClient {
         session = URLSession(configuration: cfg)
     }
 
-    private func request(_ path: String, body: Any? = nil, timeout: TimeInterval? = nil) -> URLRequest? {
-        var base = Self.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func request(_ path: String, model: String? = nil, body: Any? = nil, timeout: TimeInterval? = nil) -> URLRequest? {
+        let target = Self.endpoint(for: model)
+        var base = target.base.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
         if base.hasSuffix("/v1") { base.removeLast(3) }
         guard !base.isEmpty, let url = URL(string: base + "/v1/" + path) else { return nil }
         var r = URLRequest(url: url)
         if let timeout { r.timeoutInterval = timeout }
-        if !Self.apiKey.isEmpty { r.setValue("Bearer \(Self.apiKey)", forHTTPHeaderField: "Authorization") }
+        if !target.key.isEmpty { r.setValue("Bearer \(target.key)", forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpMethod = "POST"
             r.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -67,11 +81,14 @@ final class OpenAIClient {
         if let t = r.temperature { body["temperature"] = t }
         if let n = r.numPredict { body["max_tokens"] = n }
         if case .string(let level)? = r.think { body["reasoning_effort"] = level }
-        if let f = r.format, case .object = f {
+        if case .bool(false)? = r.think { body["reasoning_effort"] = "none" }
+        // The MLX server only enforces a JSON schema when built with its grammar extra; without it the
+        // request is refused, so the schema is left to the prompt there.
+        if let f = r.format, case .object = f, !OMLXServer.isMLX(r.model) {
             body["response_format"] = ["type": "json_schema", "json_schema": ["name": "answer", "schema": f.any]] as [String: Any]
         }
 
-        let req = request("chat/completions", body: body)
+        let req = request("chat/completions", model: r.model, body: body)
         let session = self.session
         return AsyncThrowingStream { continuation in
             let task = Task {

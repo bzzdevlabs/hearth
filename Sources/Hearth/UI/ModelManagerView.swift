@@ -178,7 +178,7 @@ struct ModelManagerView: View {
             await store.bootstrap()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                if case .running = store.serverState { await store.refreshRunning() }
+                await store.refreshRunning()
                 updateDisk()
             }
         }
@@ -226,7 +226,41 @@ struct ModelManagerView: View {
         }
     }
 
-    @ViewBuilder private var serverStatus: some View {
+    /// One line for the built-in MLX server, shown under Ollama's status.
+    @ViewBuilder private var mlxStatus: some View {
+        switch store.mlxState {
+        case .running:
+            Label("MLX server running", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green).font(.caption.weight(.medium))
+        case .missing:
+            HStack(spacing: 4) {
+                Label("MLX server not installed:", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                Text("brew install jundot/omlx/omlx").font(.caption.monospaced()).textSelection(.enabled)
+            }
+        case .stopped:
+            Label("MLX server idle (no MLX model yet)", systemImage: "moon.zzz").font(.caption).foregroundStyle(.secondary)
+        case .failed(let message):
+            HStack(spacing: 6) {
+                Label("MLX server failed: \(message)", systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(.red).font(.caption).lineLimit(2)
+                Button("Retry") { Task { await store.startMLX(force: true); await store.refresh() } }.controlSize(.small)
+            }
+        case nil:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Starting MLX server…").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var serverStatus: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ollamaStatus
+            mlxStatus
+        }
+    }
+
+    @ViewBuilder private var ollamaStatus: some View {
         switch store.serverState {
         case nil:
             HStack(spacing: 8) {
@@ -309,7 +343,12 @@ struct ModelManagerView: View {
         return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(m.name).font(.body.weight(.semibold)).textSelection(.enabled)
+                    Text(OpenAIClient.modelID(m.name)).font(.body.weight(.semibold)).textSelection(.enabled)
+                    if OMLXServer.isMLX(m.name) {
+                        Text("MLX").font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                    }
                     if let loaded {
                         Badge(text: "Loaded · \(Fmt.bytes(loaded.size))", symbol: "memorychip", tint: .green)
                     }
@@ -371,7 +410,7 @@ struct ModelManagerView: View {
                     }
                     fitBadge(e.sizeGB)
                 }
-                Text(e.tag).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(e.repo ?? e.tag).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 HStack(spacing: 6) {
                     Text("\(Fmt.gb(e.sizeGB)) · \(e.params) · \(e.quant) · \(Fmt.context(e.context))")
                         .font(.caption).foregroundStyle(.secondary)

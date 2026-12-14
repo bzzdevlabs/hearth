@@ -18,22 +18,28 @@ struct CatalogModel: Identifiable, Hashable {
     var vision: Bool
     var note: String
     var recommended = false
+    /// Hugging Face repository, for models that run on the built-in MLX server (their tag is "mlx://<folder>").
+    var repo: String? = nil
     var id: String { tag }
 }
 
 enum ModelCatalog {
     /// Default model for new sessions when installed.
-    static let defaultMain = "inkling-2-mini:26b-a5b-nvfp4"
+    static let defaultMain = "mlx://Inkling-2-Mini-oQ3e-mtp"
     /// Default model for titles and cheap subagents when installed.
     static let defaultSmall = "qwen3.5:4b-q4_K_M"
 
     static let entries: [CatalogModel] = [
         // Main agent. "Measured" figures come from scripts/bench.py on an M1 Pro 32 GB (13 Dec 2026, Ollama 0.40.22,
         // 32k context, 14 tool-use tasks per run).
+        CatalogModel(tag: "mlx://Inkling-2-Mini-oQ3e-mtp", name: "Inkling 2 Mini (3-bit, MLX)", role: .main, sizeGB: 13.7,
+                     params: "26B MoE (5.4B active)", quant: "oQ3e 3.95 bpw + draft model", context: 1_000_000, tools: true, thinking: true, vision: true,
+                     note: "The same model as the Ollama build below at 3.95 bits per weight, on the built-in MLX server. Measured here (Dec 2026): the real-life coding task passed 41 of 41 checks in 10 min at 25 tok/s; 15 GB in memory instead of 23.5, so other apps keep 21 % of memory free and a helper model fits next to it. 39 of 42 tool-use tasks over three runs (always the same miss: a system-prompt rule about the order of two calls). Needs oMLX (brew install jundot/omlx/omlx).",
+                     recommended: true, repo: "mlx-community/Inkling-2-Mini-oQ3e-mtp"),
         CatalogModel(tag: "inkling-2-mini:26b-a5b-nvfp4", name: "Inkling 2 Mini", role: .main, sizeGB: 20,
                      params: "26B MoE (5.4B active)", quant: "NVFP4 (MLX)", context: 1_000_000, tools: true, thinking: true, vision: true,
                      note: "Released Nov 2026. Best measured here: 42 of 42 tool-use tasks over three runs, no malformed calls, 27 tok/s, prompt cache reused between turns, vision. Heavy: 22 GB in memory at 32k context, so close other big apps. Needs Ollama 0.40.22. Reasoning Off only hides the thinking; it still costs the same tokens.",
-                     recommended: true),
+                     recommended: false),
         CatalogModel(tag: "nemotron-3.5-lightning:30b-a3b-nvfp4", name: "Nemotron 3.5 Lightning", role: .main, sizeGB: 19,
                      params: "30B MoE (3B active)", quant: "NVFP4 (MLX)", context: 262_144, tools: true, thinking: true, vision: false,
                      note: "Released Aug 2026. Measured here: 13 of 14 tasks (one run), 34 tok/s, 19 GB in memory. Fastest of the large models, but the prompt cache was not reused between turns, so long agent sessions re-read the whole context each step. Text only."),

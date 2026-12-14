@@ -193,7 +193,7 @@ struct InspectorView: View {
             ForEach(models.running) { m in
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(m.name).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        Text(OpenAIClient.modelID(m.name)).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                         Text("\(m.size.gigabytes) · \(m.contextLength.formatted()) ctx" + (m.sizeVRAM < m.size ? " · partly on CPU" : ""))
                             .font(.caption).foregroundStyle(m.sizeVRAM < m.size ? .orange : .secondary)
                     }

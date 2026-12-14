@@ -66,6 +66,8 @@ struct ChatRequest {
     var keepAlive: String = ChatRequest.defaultKeepAlive
     /// Set from Settings (how long a model stays loaded after its last use).
     nonisolated(unsafe) static var defaultKeepAlive = "10m"
+    /// Ollama models that stay loaded for as long as Hearth runs (the helper model, see Settings).
+    nonisolated(unsafe) static var pinned: Set<String> = []
 }
 
 struct OllamaError: LocalizedError {
@@ -180,6 +182,26 @@ final class OllamaClient {
         _ = try await json(request("api/delete", method: "DELETE", body: ["model": model], timeout: 30))
     }
 
+    /// Load a model into memory without generating anything. `keepAlive` -1 keeps it until it is unloaded.
+    func load(model: String, numCtx: Int, keepAlive: Any) async throws {
+        _ = try await json(request("api/chat", method: "POST",
+                                   body: ["model": model, "messages": [], "keep_alive": keepAlive, "stream": false,
+                                          "options": ["num_ctx": numCtx]], timeout: 300))
+    }
+
+    /// Fire unload requests and wait briefly for them; for use while the app is quitting.
+    func unloadNow(_ models: Set<String>) {
+        guard !models.isEmpty else { return }
+        let group = DispatchGroup()
+        for m in models {
+            var r = request("api/chat", method: "POST", body: ["model": m, "messages": [], "keep_alive": 0, "stream": false], timeout: 2)
+            r.timeoutInterval = 2
+            group.enter()
+            URLSession.shared.dataTask(with: r) { _, _, _ in group.leave() }.resume()
+        }
+        _ = group.wait(timeout: .now() + 2)
+    }
+
     /// Unload a model from memory immediately.
     func unload(model: String) async throws {
         _ = try await json(request("api/chat", method: "POST",
@@ -242,7 +264,7 @@ final class OllamaClient {
         var body: [String: Any] = [
             "model": r.model,
             "stream": true,
-            "keep_alive": r.keepAlive,
+            "keep_alive": ChatRequest.pinned.contains(r.model) ? -1 : r.keepAlive as Any,
             "options": options,
             "messages": Self.wireMessages(r.messages),
         ]

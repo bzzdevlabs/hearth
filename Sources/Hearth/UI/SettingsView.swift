@@ -56,14 +56,31 @@ private struct GeneralSettings: View {
             Section("Helper models") {
                 Picker("Titles and web digests", selection: $settings.v.utilityModel) {
                     Text("Same as the session").tag("")
-                    ForEach(models.installed) { Text($0.name).tag($0.name) }
+                    ForEach(models.installed) { Text(OpenAIClient.modelID($0.name)).tag($0.name) }
                 }
                 Picker("Subagents", selection: $settings.v.subagentModel) {
                     Text("Same as the session").tag("")
                     ForEach(models.installed) { Text($0.name).tag($0.name) }
                 }
                 Toggle("Summarise web pages with the helper model", isOn: $settings.v.digestWeb)
+                Toggle("Keep the default and helper models loaded", isOn: $settings.v.keepLoaded)
                 Text("A different helper model is loaded next to the session's model and uses extra memory. With web summaries on, a small helper reads fetched pages and search results and hands the session's model a short digest, which keeps its context free. They need a helper other than the session's model.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("MLX server") {
+                LabeledContent("Status") {
+                    switch models.mlxState {
+                    case .running: Text("Running on port \(String(OMLXServer.port))").foregroundStyle(.secondary)
+                    case .missing: Text("oMLX is not installed (brew install jundot/omlx/omlx)").foregroundStyle(.secondary).textSelection(.enabled)
+                    case .stopped: Text("Idle: no MLX model installed").foregroundStyle(.secondary)
+                    case .failed(let m): Text(m).foregroundStyle(.red)
+                    case nil: Text("Starting…").foregroundStyle(.secondary)
+                    }
+                }
+                Picker("Prompt cache on disk", selection: $settings.v.mlxCacheGB) {
+                    ForEach([1, 2, 4, 8, 16], id: \.self) { Text("up to \($0) GB").tag($0) }
+                }
+                Text("Hearth runs its own oMLX server for MLX models, with its data in ~/.hearth/omlx and models in ~/.hearth/models, and stops it on quit. The prompt cache lets long conversations resume without re-reading them; a new limit applies the next time Hearth starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Other model server") {

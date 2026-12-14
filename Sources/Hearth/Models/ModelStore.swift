@@ -72,6 +72,10 @@ struct PullTracker {
     static let shared = ModelStore()
 
     var serverState: OllamaServer.State?          // nil while starting
+    /// The built-in MLX server: nil while starting or when it is not used.
+    var mlxState: OMLXServer.State?
+    var mlxModels: [MLXModel] = []
+    @ObservationIgnored private var mlxTasks: [String: String] = [:]     // pull tag -> download task id
     var installed: [OllamaModel] = []
     var running: [RunningModel] = []
     /// System memory state, refreshed with `running`.
@@ -92,21 +96,75 @@ struct PullTracker {
         if let t = bootstrapTask { await t.value; return }
         let t = Task { @MainActor in
             serverState = nil
+            async let mlx: Void = startMLX()
             let state = await OllamaServer.shared.ensureRunning()
             serverState = state
-            if case .running = state { await refresh() }
-            else if !OpenAIClient.baseURL.isEmpty { await refresh() }
+            await mlx
+            await refresh()
+            Task { await self.warm() }
         }
         bootstrapTask = t
         await t.value
         bootstrapTask = nil
     }
 
-    /// Models of the OpenAI-compatible server set in Settings, as "openai://<id>" entries.
+    // MARK: Built-in MLX server
+
+    /// Starts the MLX server when oMLX is installed and there is something for it to serve
+    /// (a model folder, or the default model is an MLX one that may still have to be downloaded).
+    func startMLX(force: Bool = false) async {
+        guard OMLXServer.isInstalled else { mlxState = .missing; return }
+        guard force || OMLXServer.hasModels || OMLXServer.isMLX(AppSettings.shared.v.defaultModel) else { mlxState = .stopped; return }
+        if mlxState != .running { mlxState = nil }
+        mlxState = await OMLXServer.shared.ensureRunning()
+    }
+
+    /// Loads the default model and the helper model ahead of the first message and keeps them loaded,
+    /// so that neither has to be loaded (or swapped for the other) in the middle of a task.
+    func warm() async {
+        let s = AppSettings.shared
+        guard s.v.keepLoaded else { return }
+        let main = s.v.defaultModel
+        if OMLXServer.isMLX(main), mlxState == .running, isInstalled(main) {
+            let id = OpenAIClient.modelID(main)
+            try? await OMLXServer.shared.setPinned(id, true)
+            if mlxModels.first(where: { $0.id == id })?.loaded != true { try? await OMLXServer.shared.load(id) }
+        }
+        let helper = s.v.utilityModel
+        if !helper.isEmpty, helper != main, !OpenAIClient.isRemote(helper), isInstalled(helper),
+           !running.contains(where: { Self.normalized($0.name) == Self.normalized(helper) }) {
+            let details = await self.details(for: helper)
+            try? await client.load(model: helper, numCtx: s.numCtx(for: helper, details: details), keepAlive: -1)
+        }
+        await refreshRunning()
+    }
+
+    /// Models of the built-in MLX server ("mlx://<id>") and of the other server set in Settings ("openai://<id>").
     private func remoteModels() async -> [OllamaModel] {
-        guard !OpenAIClient.baseURL.isEmpty, let ids = try? await OpenAIClient.shared.models() else { return [] }
-        return ids.map { OllamaModel(name: OpenAIClient.prefix + $0, size: 0, family: "OpenAI-compatible server",
-                                     parameterSize: "", quantization: "", contextLength: nil, modifiedAt: nil) }
+        var out: [OllamaModel] = []
+        if mlxState == .running, let list = try? await OMLXServer.shared.models() {
+            mlxModels = list
+            out += list.map { OllamaModel(name: OMLXServer.name($0.id), size: $0.estimatedBytes, family: "MLX",
+                                          parameterSize: "", quantization: "MLX", contextLength: $0.contextLength, modifiedAt: nil) }
+        } else {
+            mlxModels = []
+        }
+        if !OpenAIClient.baseURL.isEmpty, let ids = try? await OpenAIClient.shared.models() {
+            out += ids.map { OllamaModel(name: OpenAIClient.prefix + $0, size: 0, family: "OpenAI-compatible server",
+                                         parameterSize: "", quantization: "", contextLength: nil, modifiedAt: nil) }
+        }
+        return out
+    }
+
+    /// What Hearth knows about a model that is not served by Ollama.
+    private func remoteDetails(_ name: String) -> ModelDetails {
+        guard OMLXServer.isMLX(name) else { return Self.remoteDetails }
+        let m = mlxModels.first { OMLXServer.name($0.id) == name }
+        var caps: Set<String> = ["completion", "tools", "thinking"]
+        if m?.vision ?? false { caps.insert("vision") }
+        return ModelDetails(capabilities: caps, contextLength: m?.contextLength,
+                            thinkingValues: [.string("none"), .string("low"), .string("medium"), .string("high")],
+                            quantization: "MLX", family: "MLX")
     }
 
     /// What Hearth assumes about a model it cannot ask the server about.
@@ -120,7 +178,7 @@ struct PullTracker {
             installed = models + remote
             let names = Set(models.map(\.name))
             detailsByName = detailsByName.filter { names.contains($0.key) }
-            for m in remote { detailsByName[m.name] = Self.remoteDetails }
+            for m in remote { detailsByName[m.name] = remoteDetails(m.name) }
             await refreshRunning()
             let client = self.client
             let fetched = await withTaskGroup(of: (String, ModelDetails?).self) { group in
@@ -132,7 +190,8 @@ struct PullTracker {
             for (n, d) in fetched where names.contains(n) { detailsByName[n] = d }
         } catch {
             installed = remote
-            for m in remote { detailsByName[m.name] = Self.remoteDetails }
+            for m in remote { detailsByName[m.name] = remoteDetails(m.name) }
+            await refreshRunning()
             if remote.isEmpty { lastError = error.localizedDescription }
         }
     }
@@ -140,7 +199,16 @@ struct PullTracker {
     func refreshRunning() async {
         let snapshot = SystemMemory.snapshot()
         if snapshot != memory { memory = snapshot }
-        if let r = try? await client.runningModels() { running = corrected(r) }
+        var list = (try? await client.runningModels()).map(corrected) ?? []
+        if mlxState == .running, let models = try? await OMLXServer.shared.models() {
+            mlxModels = models
+            let ctx = AppSettings.shared.v.defaultNumCtx
+            list += models.filter { $0.loaded || $0.loading }.map {
+                let bytes = $0.loadedBytes > 0 ? $0.loadedBytes : $0.estimatedBytes
+                return RunningModel(name: OMLXServer.name($0.id), size: bytes, sizeVRAM: bytes, contextLength: ctx, expiresAt: nil)
+            }
+        }
+        if list != running { running = list }
     }
 
     /// Newer Ollama runners memory-map the weights and report only the rest
@@ -166,7 +234,7 @@ struct PullTracker {
     }
 
     func details(for model: String) async -> ModelDetails? {
-        if OpenAIClient.isRemote(model) { return Self.remoteDetails }
+        if OpenAIClient.isRemote(model) { return detailsByName[model] ?? remoteDetails(model) }
         if let d = detailsByName[model] { return d }
         guard let d = try? await client.details(of: model) else { return nil }
         detailsByName[model] = d
@@ -191,6 +259,7 @@ struct PullTracker {
         guard !tag.isEmpty, pulls[tag]?.isActive != true else { return }
         pullTasks[tag]?.cancel()
         pulls[tag] = PullState(status: "Starting…")
+        if let repo = Self.mlxRepo(for: tag) { startMLXPull(tag, repo: repo); return }
         let client = self.client
         pullTasks[tag] = Task { @MainActor [weak self] in
             var tracker = PullTracker()
@@ -224,7 +293,62 @@ struct PullTracker {
         }
     }
 
+    /// Hugging Face repository behind a pull request for the MLX server: a catalog entry, or a typed
+    /// "mlx://org/repo" or "hf:org/repo".
+    static func mlxRepo(for tag: String) -> String? {
+        if let repo = ModelCatalog.entries.first(where: { $0.tag == tag })?.repo { return repo }
+        for p in [OMLXServer.prefix, "hf:"] where tag.hasPrefix(p) {
+            let rest = String(tag.dropFirst(p.count))
+            if rest.split(separator: "/").count == 2 { return rest }
+        }
+        return nil
+    }
+
+    /// Download through the MLX server's own Hugging Face downloader, polling its task for progress.
+    private func startMLXPull(_ tag: String, repo: String) {
+        pullTasks[tag] = Task { @MainActor [weak self] in
+            guard let self else { return }
+            @MainActor func fail(_ message: String) {
+                self.pulls[tag] = PullState(status: "", error: message, isActive: false)
+                self.pullTasks[tag] = nil
+                self.mlxTasks[tag] = nil
+            }
+            await self.startMLX(force: true)
+            guard self.mlxState == .running else {
+                return fail(self.mlxState == .missing
+                    ? "This model runs on oMLX, which is not installed. In Terminal: brew install jundot/omlx/omlx"
+                    : "The MLX server could not be started.")
+            }
+            let taskID: String
+            do { taskID = try await OMLXServer.shared.startDownload(repo: repo) }
+            catch { return fail(error.localizedDescription) }
+            self.mlxTasks[tag] = taskID
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard !Task.isCancelled else { return }
+                guard let t = (try? await OMLXServer.shared.downloads())?.first(where: { $0.taskID == taskID }) else { continue }
+                switch t.status {
+                case "completed":
+                    self.pulls[tag] = nil
+                    self.pullTasks[tag] = nil
+                    self.mlxTasks[tag] = nil
+                    await self.refresh()
+                    return
+                case "failed", "cancelled":
+                    return fail(t.error ?? "The download was \(t.status).")
+                default:
+                    self.pulls[tag] = PullState(status: t.status == "downloading" ? "pulling" : t.status,
+                                                completed: t.downloaded, total: t.total, bytesPerSecond: t.bytesPerSecond)
+                }
+            }
+        }
+    }
+
     func cancelPull(_ tag: String) {
+        if let id = mlxTasks[tag] {
+            mlxTasks[tag] = nil
+            Task { await OMLXServer.shared.cancelDownload(id) }
+        }
         pullTasks[tag]?.cancel()
         pullTasks[tag] = nil
         pulls[tag] = nil
@@ -239,6 +363,13 @@ struct PullTracker {
     // MARK: Delete / unload
 
     func delete(_ name: String) async {
+        if OMLXServer.isMLX(name) {
+            do { try await OMLXServer.shared.delete(OpenAIClient.modelID(name)) }
+            catch { lastError = "Could not delete \(OpenAIClient.modelID(name)): \(error.localizedDescription)" }
+            detailsByName[name] = nil
+            await refresh()
+            return
+        }
         guard !OpenAIClient.isRemote(name) else {
             lastError = "\(OpenAIClient.modelID(name)) belongs to the other model server; remove it there."
             return
@@ -253,6 +384,12 @@ struct PullTracker {
     }
 
     func unload(_ name: String) async {
+        if OMLXServer.isMLX(name) {
+            do { try await OMLXServer.shared.unload(OpenAIClient.modelID(name)) }
+            catch { lastError = "Could not unload \(OpenAIClient.modelID(name)): \(error.localizedDescription)" }
+            await refreshRunning()
+            return
+        }
         guard !OpenAIClient.isRemote(name) else { return }
         do { try await client.unload(model: name) }
         catch { lastError = "Could not unload \(name): \(error.localizedDescription)" }

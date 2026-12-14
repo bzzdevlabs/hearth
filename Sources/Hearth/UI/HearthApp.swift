@@ -69,6 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for s in SessionStore.shared.sessions { s.stop() }
         SessionStore.shared.saveAllNow()
         AppSettings.shared.save()
+        OMLXServer.shared.stopIfOwned()
+        // A helper model pinned in an Ollama that Hearth did not start would otherwise stay loaded for ever.
+        if !OllamaServer.shared.startedByApp { OllamaClient.shared.unloadNow(ChatRequest.pinned) }
         OllamaServer.shared.stopIfOwned()
     }
 }
@@ -103,8 +106,11 @@ enum AppBoot {
            settings.v.defaultModel != ModelCatalog.defaultSmall {
             settings.v.utilityModel = ModelCatalog.defaultSmall
         }
-        for s in SessionStore.shared.sessions where s.model.isEmpty || (!store.isInstalled(s.model) && s.messages.isEmpty) {
-            s.model = settings.v.defaultModel
+        // Sessions whose model is gone (deleted, or its server is not there) continue on the default model.
+        if store.isInstalled(settings.v.defaultModel) {
+            for s in SessionStore.shared.sessions where s.model.isEmpty || (!store.isInstalled(s.model) && !s.isBusy) {
+                s.model = settings.v.defaultModel
+            }
         }
         settings.save()
     }
