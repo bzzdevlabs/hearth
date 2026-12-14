@@ -81,8 +81,12 @@ private final class CommandRun {
         sigfillset(&all)
         posix_spawnattr_setsigdefault(&attr, &all)
 
-        let argv: [UnsafeMutablePointer<CChar>?] = ["/bin/zsh", "-lc", command].map { strdup($0) } + [nil]
-        let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        // Spelled out step by step: Swift 6.3 cannot infer the element type of the one-line form.
+        let arguments: [String] = ["/bin/zsh", "-lc", command]
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+        argv.append(nil)
+        var envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") }
+        envp.append(nil)
         defer {
             for p in argv { free(p) }
             for p in envp { free(p) }
