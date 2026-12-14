@@ -18,6 +18,21 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     private var models: ModelStore { ModelStore.shared }
 
+    private var updateStatus: String {
+        let updater = Updater.shared
+        let current = Updater.currentVersion
+        switch updater.phase {
+        case .checking: return "\(current) · checking…"
+        case .available(let r): return "\(current) · \(r.version) is available"
+        case .downloading(let r), .installing(let r): return "\(current) · installing \(r.version)…"
+        case .failed(let message): return "\(current) · \(message)"
+        case .upToDate: return "\(current) · up to date"
+        case .idle:
+            guard let last = updater.lastChecked else { return current }
+            return "\(current) · checked \(last.formatted(.relative(presentation: .named)))"
+        }
+    }
+
     var body: some View {
         @Bindable var settings = AppSettings.shared
         Form {
@@ -52,6 +67,18 @@ private struct GeneralSettings: View {
                         }
                     }
                 }
+            }
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $settings.v.autoUpdateCheck)
+                LabeledContent("This version") {
+                    HStack {
+                        Text(updateStatus).foregroundStyle(.secondary).lineLimit(2)
+                        Button("Check Now") { Task { await Updater.shared.check(userInitiated: true) } }
+                            .disabled(Updater.shared.phase == .checking)
+                    }
+                }
+                Text("Hearth asks before installing anything. An update is downloaded from the project's GitHub releases, checked against its published SHA-256 checksum, installed in place of this copy, and Hearth reopens.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Helper models") {
                 Picker("Titles and web digests", selection: $settings.v.utilityModel) {

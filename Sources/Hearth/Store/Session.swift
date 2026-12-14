@@ -110,17 +110,28 @@ final class Session: Identifiable {
     // UI state
     var draft = ""
     var draftImages: [String] = []
+    /// Files and folders attached to the next message.
+    var draftAttachments: [URL] = []
     var showBrowser = false
+    /// Tasks pane (every tool call and subagent of the session, with its output).
     var showInspector = false
+    /// Environment pane (context, folder, connectors, models in memory).
+    var showEnvironment = false
     var unread = false
-    /// Artifacts pane (files the agent wrote, widgets it showed).
+    /// Files pane (the working folder, plus widgets the agent showed).
     var showArtifacts = false
-    /// Artifact shown in the pane (see `ArtifactRef.id`); nil = the most recent one.
+    /// What the Files pane previews (see `ArtifactRef.id`: a file path or a widget id); nil = the folder tree.
     var artifactSelection: String?
+    /// Folders expanded in the Files pane (absolute paths).
+    var expandedFolders: Set<String> = []
     /// Tab of the right-hand workspace pane.
     var workspaceTab: WorkspaceTab = .files
     /// Step groups the user expanded in the transcript (by group id).
     var expandedSteps: Set<String> = []
+    /// Rows the user expanded in the Tasks pane.
+    var expandedTasks: Set<String> = []
+    /// The to-do card above the composer is folded to its header.
+    var todoCollapsed = false
 
     @ObservationIgnored var runTask: Task<Void, Never>?
     @ObservationIgnored private var browserStorage: BrowserController?

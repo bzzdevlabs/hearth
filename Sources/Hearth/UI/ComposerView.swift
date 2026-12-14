@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ComposerView: View {
     @Bindable var session: Session
     @Environment(\.openWindow) private var openWindow
     @FocusState private var focused: Bool
     @State private var showTools = Automation.flag("--open-tools")
+    @State private var dropTargeted = false
 
     private var models: ModelStore { ModelStore.shared }
     private var settings: AppSettings { AppSettings.shared }
@@ -13,7 +15,7 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !session.draftImages.isEmpty { attachments }
+            if !session.draftImages.isEmpty || !session.draftAttachments.isEmpty { attachments }
             TextField("Ask anything, or describe a task…", text: $session.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
@@ -38,15 +40,35 @@ struct ComposerView: View {
         .padding(.top, 11)
         .padding(.bottom, 8)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(focused ? 0.22 : 0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(dropTargeted ? Color.accentColor : Color.primary.opacity(focused ? 0.22 : 0.12), lineWidth: dropTargeted ? 2 : 1))
         .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         .onAppear { focused = true }
+        // Files and folders dragged from Finder are attached, like with the + button.
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    DispatchQueue.main.async { session.attach([url]) }
+                }
+            }
+            return !providers.isEmpty
+        }
     }
 
     // MARK: Pieces
 
     private var attachments: some View {
+        ScrollView(.horizontal, showsIndicators: false) { attachmentRow }
+    }
+
+    private var attachmentRow: some View {
         HStack(spacing: 6) {
+            ForEach(session.draftAttachments, id: \.self) { url in
+                AttachmentChip(path: Engine.attachmentPath(url)) {
+                    session.draftAttachments.removeAll { $0 == url }
+                }
+            }
             ForEach(Array(session.draftImages.enumerated()), id: \.offset) { index, b64 in
                 if let img = ImageUtil.image(base64: b64) {
                     Image(nsImage: img)
@@ -68,19 +90,38 @@ struct ComposerView: View {
 
     private func controlRow(compact: Bool) -> some View {
         HStack(spacing: 4) {
+            addMenu
             modelMenu(compact: compact)
             if details?.supportsThinking ?? false { effortMenu(compact: compact) }
             permissionMenu(compact: compact)
             toolsButton
-            if details?.supportsVision ?? false {
-                Button { attachImage() } label: { Image(systemName: "paperclip") }
-                    .buttonStyle(.borderless)
-                    .help("Attach an image")
-            }
             Spacer(minLength: 6)
             if session.contextLimit > 0, session.contextTokens > 0 { contextGauge }
             sendButton
         }
+    }
+
+    /// The + button: attach files or folders to the next message.
+    private var addMenu: some View {
+        Menu {
+            Button { pick(folders: false) } label: { Label("Add files…", systemImage: "doc.badge.plus") }
+            Button { pick(folders: true) } label: { Label("Add folder…", systemImage: "folder.badge.plus") }
+            Divider()
+            Button { session.attach([session.workingDirectory]) } label: { Label("Add the working folder", systemImage: "folder") }
+            if !session.draftAttachments.isEmpty || !session.draftImages.isEmpty {
+                Divider()
+                Button("Remove all attachments") { session.draftAttachments = []; session.draftImages = [] }
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add files or folders to the message. Images go to models that can see; other files are handed over as paths the agent can read.")
     }
 
     /// "inkling-2-mini:26b-a5b-nvfp4" -> "inkling-2-mini" when space is short.
@@ -219,27 +260,30 @@ struct ComposerView: View {
     }
 
     private var canSend: Bool {
-        !session.model.isEmpty && (!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !session.draftImages.isEmpty)
+        !session.model.isEmpty && (!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                   || !session.draftImages.isEmpty || !session.draftAttachments.isEmpty)
     }
 
     private func send() {
         guard canSend, !session.isBusy else { return }
         let text = session.draft
         let images = session.draftImages
+        let files = session.draftAttachments
         session.draft = ""
         session.draftImages = []
-        session.send(text, images: images)
+        session.draftAttachments = []
+        session.send(text, images: images, attachments: files)
     }
 
-    private func attachImage() {
+    private func pick(folders: Bool) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.canChooseFiles = !folders
+        panel.canChooseDirectories = folders
         panel.allowsMultipleSelection = true
-        if panel.runModal() == .OK {
-            for url in panel.urls.prefix(4) {
-                if let b64 = ImageUtil.base64JPEG(url) { session.draftImages.append(b64) }
-            }
-        }
+        panel.directoryURL = session.workingDirectory
+        panel.prompt = "Add"
+        panel.message = folders ? "Folders to hand to the agent with the next message." : "Files to hand to the agent with the next message."
+        if panel.runModal() == .OK { session.attach(panel.urls) }
     }
 }
 

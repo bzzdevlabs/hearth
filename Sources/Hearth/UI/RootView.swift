@@ -22,6 +22,11 @@ struct RootView: View {
         .task {
             await AppBoot.run()
             await Automation.run(openWindow: openWindow, openSettings: openSettings)
+            // Look for a newer release now and then every few hours (at most one real check a day).
+            while !Task.isCancelled {
+                await Updater.shared.checkIfDue()
+                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
+            }
         }
         .onChange(of: settings.v) { settings.save() }
         .onChange(of: ModelStore.shared.installed) { AppBoot.applyDefaults() }
@@ -30,46 +35,96 @@ struct RootView: View {
 
 // MARK: - Sidebar
 
+/// Order of the session list.
+enum SessionSort: String, CaseIterable, Identifiable {
+    case activity, created, title
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .activity: return "Last activity"
+        case .created: return "Date created"
+        case .title: return "Title"
+        }
+    }
+
+    /// Sessions in this order, cut into titled groups (date buckets for the two date orders).
+    @MainActor func groups(_ sessions: [Session], reversed: Bool, now: Date = Date()) -> [(title: String, sessions: [Session])] {
+        var sorted: [Session]
+        switch self {
+        case .activity: sorted = sessions.sorted { $0.updatedAt > $1.updatedAt }
+        case .created: sorted = sessions.sorted { $0.createdAt > $1.createdAt }
+        case .title: sorted = sessions.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        if reversed { sorted.reverse() }
+        guard self != .title else { return [("Sessions", sorted)] }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        func bucket(_ s: Session) -> String {
+            let date = self == .activity ? s.updatedAt : s.createdAt
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
+            if days <= 0 { return "Today" }
+            if days == 1 { return "Yesterday" }
+            if days <= 7 { return "Previous 7 days" }
+            if days <= 30 { return "Previous 30 days" }
+            return "Older"
+        }
+        var out: [(title: String, sessions: [Session])] = []
+        for s in sorted {
+            let b = bucket(s)
+            if out.last?.title == b { out[out.count - 1].sessions.append(s) } else { out.append((b, [s])) }
+        }
+        return out
+    }
+}
+
 struct SidebarView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var renaming: Session?
     @State private var renameText = ""
+    @AppStorage("sessionSort") private var sortRaw = SessionSort.activity.rawValue
+    @AppStorage("sessionSortReversed") private var sortReversed = false
+    private var sort: SessionSort { SessionSort(rawValue: sortRaw) ?? .activity }
     private var store: SessionStore { SessionStore.shared }
     private var models: ModelStore { ModelStore.shared }
 
     var body: some View {
         @Bindable var store = SessionStore.shared
         List(selection: $store.selectedID) {
-            Section("Sessions") {
-                ForEach(store.sessions) { session in
-                    SessionRow(session: session)
-                        .tag(session.id)
-                        .contextMenu {
-                            Button("Rename…") { renameText = session.title; renaming = session }
-                            if session.isBusy { Button("Stop") { session.stop() } }
-                            Divider()
-                            Button("Delete", role: .destructive) { store.delete(session) }
-                        }
+            ForEach(sort.groups(store.sessions, reversed: sortReversed), id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.sessions) { session in
+                        SessionRow(session: session)
+                            .tag(session.id)
+                            .contextMenu {
+                                Button("Rename…") { renameText = session.title; renaming = session }
+                                if session.isBusy { Button("Stop") { session.stop() } }
+                                Divider()
+                                Button("Delete", role: .destructive) { store.delete(session) }
+                            }
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
         .onChange(of: store.selectedID) { store.selected?.unread = false }
         .safeAreaInset(edge: .top, spacing: 0) {
-            Button {
-                store.newSession()
-            } label: {
-                Label("New session", systemImage: "square.and.pencil")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 8)
-                    .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Button {
+                    store.newSession()
+                } label: {
+                    Label("New session", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+                .help("New session (⌘N)")
+                sortMenu
             }
-            .buttonStyle(.plain)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
             .padding(.horizontal, 10)
             .padding(.bottom, 6)
-            .help("New session (⌘N)")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -86,8 +141,30 @@ struct SidebarView: View {
         }
     }
 
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sortRaw) {
+                ForEach(SessionSort.allCases) { Text($0.label).tag($0.rawValue) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle(sort == .title ? "Z to A" : "Oldest first", isOn: $sortReversed)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 12))
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+        .help("Sort sessions: \(sort.label)\(sortReversed ? ", reversed" : "")")
+    }
+
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
+            UpdateBanner()
             Divider()
             Button { openWindow(id: "models") } label: {
                 HStack(spacing: 8) {
@@ -179,25 +256,19 @@ private struct SessionRow: View {
 
 struct SessionView: View {
     @Bindable var session: Session
-    /// Width of the workspace pane (artifacts / browser), shared by all sessions.
+    /// Width of the side pane, shared by all sessions.
     @AppStorage("workspacePaneWidth") private var paneWidth: Double = 520
     @State private var dragStart: Double?
 
     // Plain SwiftUI columns in one hosting view (no HSplitView): every pane gets the same safe area
     // and geometry, so what is drawn is exactly where clicks land.
     static let chatMin: CGFloat = 400
-    static let paneMin: CGFloat = 320
-    static let inspectorWidth: CGFloat = 270
+    static let paneMin: CGFloat = 300
 
     var body: some View {
         GeometryReader { geo in
-            let total = geo.size.width
-            let wantsPane = session.showArtifacts || session.showBrowser
-            // Tasks get their own column when it fits, otherwise they become a tab of the pane.
-            let inspectorColumn = session.showInspector
-                && (!wantsPane || total >= Self.chatMin + Self.paneMin + Self.inspectorWidth)
-            let tabs = workspaceTabs(foldTasks: session.showInspector && !inspectorColumn)
-            let room = total - (inspectorColumn ? Self.inspectorWidth + 1 : 0) - Self.chatMin - 7
+            let tabs = session.openTabs
+            let room = geo.size.width - Self.chatMin - 7
             let paneW = max(min(CGFloat(paneWidth), room), min(Self.paneMin, max(room, 260)))
             HStack(spacing: 0) {
                 ChatView(session: session)
@@ -208,38 +279,25 @@ struct SessionView: View {
                         .frame(width: paneW)
                         .frame(maxHeight: .infinity)
                 }
-                if inspectorColumn {
-                    Divider()
-                    InspectorView(session: session)
-                        .frame(width: Self.inspectorWidth)
-                        .frame(maxHeight: .infinity)
-                }
             }
         }
-        .onChange(of: session.showBrowser) { _, on in if on { session.workspaceTab = .browser } }
-        .onChange(of: session.showArtifacts) { _, on in if on { session.workspaceTab = .files } }
         .navigationTitle(session.title)
         .navigationSubtitle(session.workingDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { chooseFolder() } label: { Label("Working folder", systemImage: "folder") }
-                    .help("Working folder: \(session.workingDirectory.path)")
-                Toggle(isOn: $session.showArtifacts) { Label("Artifacts", systemImage: "doc.richtext") }
-                    .help("Show files and widgets the agent produced in this session")
-                Toggle(isOn: $session.showBrowser) { Label("Browser", systemImage: "safari") }
-                    .help("Show the integrated browser (⇧⌘B)")
-                Toggle(isOn: $session.showInspector) { Label("Tasks", systemImage: "checklist") }
-                    .help("Show tasks and activity (⇧⌘T)")
+                paneToggle(.files, help: "Show the working folder and what the agent made (⇧⌘F)")
+                paneToggle(.browser, help: "Show the integrated browser (⇧⌘B)")
+                paneToggle(.tasks, help: "Show everything the agent ran, with its output (⇧⌘T)")
+                paneToggle(.environment, help: "Show context use, folder, connectors and models (⇧⌘E)")
             }
         }
     }
 
-    private func workspaceTabs(foldTasks: Bool) -> [WorkspaceTab] {
-        var tabs: [WorkspaceTab] = []
-        if session.showArtifacts { tabs.append(.files) }
-        if session.showBrowser { tabs.append(.browser) }
-        if foldTasks { tabs.append(.tasks) }
-        return tabs
+    private func paneToggle(_ tab: WorkspaceTab, help: String) -> some View {
+        Toggle(isOn: Binding(get: { session.isShown(tab) }, set: { session.setShown(tab, $0) })) {
+            Label(tab.title, systemImage: tab.symbol)
+        }
+        .help(help)
     }
 
     /// A 7 pt wide strip with a hairline in the middle; dragging it resizes the pane.
@@ -263,19 +321,5 @@ struct SessionView: View {
                     }
                     .onEnded { _ in dragStart = nil }
             )
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = session.workingDirectory
-        panel.prompt = "Use Folder"
-        panel.message = "The agent reads and writes files relative to this folder."
-        if panel.runModal() == .OK, let url = panel.url {
-            session.workingDirectory = url
-            session.touch()
-        }
     }
 }

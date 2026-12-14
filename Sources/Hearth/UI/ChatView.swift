@@ -20,15 +20,144 @@ struct ChatView: View {
                 ForEach(session.approvals) { approval in
                     ApprovalCard(approval: approval) { session.resolve(approval, $0) }
                 }
+                if !session.tasks.isEmpty { TodoCard(session: session) }
                 ComposerView(session: session)
+                folderRow
             }
             .frame(maxWidth: 780)
             .padding(.horizontal, 16)
-            .padding(.bottom, 14)
+            .padding(.bottom, 8)
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
+extension ChatView {
+    /// Where the session works, under the prompt; a click changes the folder.
+    fileprivate var folderRow: some View {
+        HStack(spacing: 10) {
+            Button { session.chooseWorkingFolder() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "folder")
+                    Text(session.workingDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                        .lineLimit(1).truncationMode(.head)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Working folder of this session. Click to choose another one.")
+            Spacer(minLength: 0)
+            Button { session.setShown(.files, !session.showArtifacts) } label: {
+                Text(session.showArtifacts ? "Hide files" : "Show files")
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+    }
+}
+
+// MARK: - To-do list
+
+/// The agent's plan for the current job, pinned above the prompt. Folds to one line.
+private struct TodoCard: View {
+    @Bindable var session: Session
+
+    var body: some View {
+        let tasks = session.tasks
+        let done = tasks.filter { $0.status == .completed }.count
+        let current = tasks.first { $0.status == .inProgress } ?? tasks.first { $0.status == .pending }
+        let allDone = done == tasks.count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button { session.todoCollapsed.toggle() } label: {
+                    HStack(spacing: 8) {
+                        ring(Double(done) / Double(max(tasks.count, 1)), complete: allDone)
+                        Text(allDone ? "All \(tasks.count) steps done" : (current?.title ?? "To-do"))
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text("\(done) of \(tasks.count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(session.todoCollapsed ? -90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(session.todoCollapsed ? "Show the to-do list" : "Fold the to-do list")
+                if allDone && !session.isBusy {
+                    Button { session.tasks = []; session.touch() } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tertiary)
+                    .help("Clear the finished list")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            if !session.todoCollapsed {
+                Divider().padding(.horizontal, 12)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(tasks) { task in row(task) }
+                    }
+                    .padding(.vertical, 4)
+                }
+                // Sized to its rows, up to about seven of them; longer lists scroll.
+                .frame(height: min(CGFloat(tasks.count) * Self.rowHeight + 8, 7 * Self.rowHeight + 8))
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .padding(.horizontal, 8)
+    }
+
+    private static let rowHeight: CGFloat = 24
+
+    private func ring(_ fraction: Double, complete: Bool) -> some View {
+        ZStack {
+            if complete {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 14))
+            } else {
+                Circle().stroke(Color.primary.opacity(0.14), lineWidth: 2.5)
+                Circle().trim(from: 0, to: max(fraction, 0.02))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        }
+        .frame(width: 14, height: 14)
+    }
+
+    private func row(_ task: TaskItem) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                switch task.status {
+                case .completed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                case .inProgress: Image(systemName: "circle.lefthalf.filled").foregroundStyle(Color.accentColor)
+                case .pending: Image(systemName: "circle").foregroundStyle(.tertiary)
+                }
+            }
+            .font(.system(size: 13))
+            .frame(width: 14)
+            Text(task.title)
+                .font(.callout)
+                .fontWeight(task.status == .inProgress ? .medium : .regular)
+                .foregroundStyle(task.status == .completed ? .secondary : .primary)
+                .strikethrough(task.status == .completed, color: .secondary)
+                .lineLimit(1)
+                .help(task.title)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: Self.rowHeight)
     }
 }
 
@@ -330,6 +459,11 @@ private struct UserBubble: View {
             Spacer(minLength: 60)
             VStack(alignment: .trailing, spacing: 6) {
                 if !message.images.isEmpty { ImageStrip(images: message.images) }
+                if let files = message.attachments, !files.isEmpty {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        ForEach(files, id: \.self) { path in AttachmentChip(path: path) }
+                    }
+                }
                 if !message.content.isEmpty {
                     Text(message.content)
                         .lineSpacing(2)
@@ -341,6 +475,41 @@ private struct UserBubble: View {
             }
         }
         .padding(.top, 4)
+    }
+}
+
+/// A file or folder attached to a message; a click shows it in Finder.
+struct AttachmentChip: View {
+    let path: String
+    var onRemove: (() -> Void)? = nil
+
+    private var isFolder: Bool { path.hasSuffix("/") }
+    private var name: String { ((isFolder ? String(path.dropLast()) : path) as NSString).lastPathComponent }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: isFolder ? "folder" : ArtifactDetail.symbol(ext: (path as NSString).pathExtension.lowercased()))
+                .foregroundStyle(isFolder ? Color.accentColor : Color.secondary)
+            Text(name).lineLimit(1).truncationMode(.middle)
+            if let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                        .frame(width: 14, height: 14).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .help("Remove")
+            }
+        }
+        .font(.callout)
+        .padding(.leading, 8)
+        .padding(.trailing, onRemove == nil ? 8 : 4)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .frame(maxWidth: 260, alignment: .trailing)
+        .contentShape(Rectangle())
+        .onTapGesture { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+        .help(path)
     }
 }
 

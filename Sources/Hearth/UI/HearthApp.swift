@@ -16,13 +16,20 @@ struct HearthApp: App {
                 Button("New Session") { SessionStore.shared.newSession() }
                     .keyboardShortcut("n")
             }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await Updater.shared.check(userInitiated: true) } }
+            }
             CommandMenu("Session") {
                 Button("Stop") { SessionStore.shared.selected?.stop() }
                     .keyboardShortcut(".", modifiers: .command)
-                Button("Toggle Browser") { SessionStore.shared.selected?.showBrowser.toggle() }
+                Button("Toggle Files") { Self.toggle(.files) }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Toggle Browser") { Self.toggle(.browser) }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
-                Button("Toggle Tasks") { SessionStore.shared.selected?.showInspector.toggle() }
+                Button("Toggle Tasks") { Self.toggle(.tasks) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
+                Button("Toggle Environment") { Self.toggle(.environment) }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
                 Divider()
                 ModelsMenuButton()
             }
@@ -37,6 +44,13 @@ struct HearthApp: App {
         Settings {
             SettingsView()
         }
+    }
+}
+
+extension HearthApp {
+    @MainActor static func toggle(_ tab: WorkspaceTab) {
+        guard let s = SessionStore.shared.selected else { return }
+        s.setShown(tab, !s.isShown(tab))
     }
 }
 

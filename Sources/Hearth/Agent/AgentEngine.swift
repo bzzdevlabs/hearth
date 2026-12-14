@@ -68,6 +68,29 @@ enum Engine {
         }
     }
 
+    /// Stored form of an attachment: absolute path, folders with a trailing slash.
+    static func attachmentPath(_ url: URL) -> String {
+        var isDir: ObjCBool = false
+        let path = url.standardizedFileURL.path
+        FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+        return isDir.boolValue && !path.hasSuffix("/") ? path + "/" : path
+    }
+
+    /// What the model is told about the files and folders attached to a user message.
+    static func attachmentNote(_ paths: [String]?) -> String? {
+        guard let paths, !paths.isEmpty else { return nil }
+        let fm = FileManager.default
+        let lines = paths.map { p -> String in
+            if p.hasSuffix("/") {
+                let n = (try? fm.contentsOfDirectory(atPath: p))?.count
+                return "- \(p) (folder" + (n.map { ", \($0) items" } ?? "") + ")"
+            }
+            let size = (try? fm.attributesOfItem(atPath: p)[.size] as? Int64) ?? nil
+            return "- \(p) (file" + (size.map { ", " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "") + ")"
+        }
+        return "[The user attached these to the message. Read them with your file tools when the task needs them.]\n" + lines.joined(separator: "\n")
+    }
+
     static func estimateTokens(_ messages: [ChatMessage]) -> Int {
         var chars = 0
         var images = 0
@@ -133,13 +156,16 @@ enum Engine {
 
 @MainActor
 extension Session {
-    func send(_ text: String, images: [String] = []) {
+    func send(_ text: String, images: [String] = [], attachments: [URL] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isBusy, !(trimmed.isEmpty && images.isEmpty), !model.isEmpty else { return }
+        guard !isBusy, !(trimmed.isEmpty && images.isEmpty && attachments.isEmpty), !model.isEmpty else { return }
         errorText = nil
         let first = !messages.contains { $0.role == .user }
-        messages.append(ChatMessage(role: .user, content: trimmed, images: images))
-        if first && titleIsAuto { generateTitle(from: trimmed) }
+        let paths = attachments.map(Engine.attachmentPath)
+        messages.append(ChatMessage(role: .user, content: trimmed, images: images, attachments: paths.isEmpty ? nil : paths))
+        if first && titleIsAuto {
+            generateTitle(from: trimmed.isEmpty ? paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : trimmed)
+        }
         state = .running
         touch()
         runTask = Task { [weak self] in await self?.run() }
@@ -300,6 +326,9 @@ extension Session {
                 m.images = []
             }
             if !vision { m.images = [] }
+            if m.role == .user, let note = Engine.attachmentNote(m.attachments) {
+                m.content = m.content.isEmpty ? note : m.content + "\n\n" + note
+            }
             out.append(m)
         }
         return out
@@ -456,7 +485,7 @@ extension Session {
         call.label = tool.label(call.arguments)
 
         let ctx = ToolContext(sessionID: id, workingDirectory: workingDirectory, browser: { [unowned self] in
-            if !self.showBrowser { self.showBrowser = true }
+            if !self.showBrowser { self.setShown(.browser, true) }
             return self.browser
         }, helperModel: Digester.helperModel(sessionModel: model))
         let settings = AppSettings.shared
@@ -499,7 +528,7 @@ extension Session {
                 let parsed = InternalTools.parseTasks(call.arguments)
                 guard !parsed.isEmpty else { throw ToolError("tasks must be a non-empty array of {title, status}.") }
                 tasks = parsed
-                if !showInspector { showInspector = true }
+                todoCollapsed = false
                 let done = parsed.filter { $0.status == .completed }.count
                 out = ToolOutput("Task list updated: \(done)/\(parsed.count) completed.")
             case InternalTools.showWidget:
@@ -540,7 +569,7 @@ extension Session {
 
         let run = SubagentRun(label: label, prompt: prompt, model: subModel)
         subagents.append(run)
-        if !showInspector { showInspector = true }
+        if !showInspector { setShown(.tasks, true) }
 
         var msgs = [
             ChatMessage(role: .system, content: Engine.systemPrompt(tools: subTools, workingDirectory: workingDirectory, isSubagent: true)),

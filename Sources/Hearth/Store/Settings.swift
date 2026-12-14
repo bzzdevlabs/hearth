@@ -35,6 +35,8 @@ struct SettingsData: Codable, Equatable {
     var toolRules: [String: ToolRule] = [:]
     var modelProfiles: [String: ModelProfile] = [:]
     var defaultGroups: [ToolGroup] = ToolGroup.allCases
+    /// Look for a newer release once a day and offer to install it.
+    var autoUpdateCheck = true
 
     init() {}
 
@@ -59,6 +61,7 @@ struct SettingsData: Codable, Equatable {
         toolRules = try c.decodeIfPresent([String: ToolRule].self, forKey: .toolRules) ?? d.toolRules
         modelProfiles = try c.decodeIfPresent([String: ModelProfile].self, forKey: .modelProfiles) ?? d.modelProfiles
         defaultGroups = try c.decodeIfPresent([ToolGroup].self, forKey: .defaultGroups) ?? d.defaultGroups
+        autoUpdateCheck = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateCheck) ?? d.autoUpdateCheck
     }
 }
 
@@ -87,7 +90,9 @@ final class AppSettings {
 
     static let supportDirectory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Hearth", isDirectory: true)
+        // --data-dir keeps a scripted run's settings and sessions apart from the user's own.
+        let dir = Automation.value("--data-dir").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? base.appendingPathComponent("Hearth", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()

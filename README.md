@@ -12,7 +12,8 @@ in Settings.
 ## What it does
 
 - **Several sessions at once**, each with its own model, reasoning effort, working folder, tool
-  selection and permission mode. Titles are written automatically.
+  selection and permission mode. Titles are written automatically. The list sorts by last
+  activity, creation date or title.
 - **Tools**: read, write and edit files, search, run shell commands, web search and fetch, a
   per-session browser (navigate, read, click, type, screenshot), HTML widgets, a task list, and
   subagents that work in their own context.
@@ -28,12 +29,21 @@ in Settings.
 - **Web digests**: when a small helper model is set, it reads fetched pages and the top search
   results in a throwaway context and hands the session's model a short answer with sources. One
   `web_search` call with a question replaces a search plus several page reads.
-- **Transcript and artifacts**: the tool calls of a turn fold into one line ("Ran 2 commands,
-  wrote 2 files"), reasoning into one expandable line, and written files appear as chips that open
-  in a side pane with a rendered preview (Markdown, HTML, images) or the source, next to the
-  session's widgets and browser.
-- **Monitoring**: tasks, recent steps with plain-words names, context use, token speed, all running
-  sessions and the models held in memory.
+- **Transcript**: the tool calls of a turn fold into one line ("Ran 2 commands, wrote 2 files"),
+  reasoning into one expandable line, and written files appear as chips. The agent's to-do list
+  sits just above the prompt. The **+** button (or a drag from Finder) attaches files and folders.
+- **Side pane** with four tabs, resized by dragging its edge:
+  - *Files*: the session's working folder as a tree, with `+`/`−` line counts against the last git
+    commit; a file opens as a rendered preview (Markdown, HTML, images) or as source with syntax
+    colours and change marks in the gutter.
+  - *Browser*: the session's own browser.
+  - *Tasks*: everything the agent ran (commands, file operations, web lookups, subagents) with its
+    input and full output.
+  - *Environment*: context use, working folder and git branch, model and permissions, connectors
+    (tool groups, switchable), model servers and the memory the loaded models take.
+- **Updates**: Hearth looks for a newer GitHub release once a day and asks before installing it. An
+  approved update is downloaded, checked against the release's SHA-256 checksum, installed in
+  place of the running copy, and the app reopens. *Hearth → Check for Updates…* does it on demand.
 
 ## Requirements
 

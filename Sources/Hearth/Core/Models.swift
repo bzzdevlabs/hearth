@@ -48,6 +48,9 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var toolCallID: String?
     /// Base64-encoded images (no data: prefix).
     var images: [String] = []
+    /// Absolute paths of files and folders the user attached (folders end in "/"). Optional so that
+    /// sessions saved before attachments existed still load.
+    var attachments: [String]?
     var createdAt = Date()
     var stats: GenStats?
     var isError = false

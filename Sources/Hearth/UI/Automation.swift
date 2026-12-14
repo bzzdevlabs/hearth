@@ -4,12 +4,24 @@ import WebKit
 
 /// Launch-argument automation, for scripted runs and for testing without screen-recording permission.
 ///
+/// Put the options without a value last: macOS pairs up launch arguments, and a path left without
+/// its option is taken for a document to open, which keeps the main window from appearing.
+///
 ///   --prompt <text>        start a new session and send this message
 ///   --model <tag>          model for that session
 ///   --mode <readOnly|ask|acceptEdits|auto>
 ///   --effort <off|low|medium|high>
 ///   --workdir <path>
-///   --show <browser,tasks,artifacts> open panes in that session
+///   --show <files,browser,tasks,environment> open panes in that session (without --prompt: in the selected session)
+///   --tab <files|browser|tasks|environment>   pane shown in front
+///   --open-file <path>     preview this file in the Files pane
+///   --attach-file <path>   attach this file or folder to the first message (same path as the + button; repeatable)
+///   --expand-tasks         show the rows of the Tasks pane expanded
+///   --data-dir <path>      keep settings and sessions in this folder instead of Application Support (testing)
+///   --update-check         look for a newer release at launch, whatever the settings say
+///   --update-install       install a newer release without asking (testing only)
+///   --update-no-reopen     after an update, do not open the new app (testing only)
+///   --fake-version <v>     pretend the running app has this version (testing only)
 ///   --window-width <pt>    resize the main window to this width
 ///   --expand-steps         show the transcript's step groups expanded
 ///   --scroll-up-after <s>  scroll the transcript to its top s seconds after it appears
@@ -69,6 +81,21 @@ enum Automation {
         var images: [String] = values("--attach").compactMap { ImageUtil.base64JPEG(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
         var scripted: [Session] = []
         let startedAt = Date()
+        func applyPanes(_ session: Session) {
+            let show = value("--show") ?? ""
+            for tab in WorkspaceTab.allCases where show.contains(tab.rawValue) { session.setShown(tab, true) }
+            if show.contains("artifacts") { session.setShown(.files, true) }
+            if let path = value("--open-file") {
+                session.openArtifact(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path)
+            }
+            if let tab = value("--tab").flatMap(WorkspaceTab.init(rawValue:)) { session.setShown(tab, true) }
+        }
+        let files = values("--attach-file").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        if prompts.isEmpty, let selected = SessionStore.shared.selected {
+            applyPanes(selected)
+            if !files.isEmpty { selected.attach(files) }
+        }
+        var attachments = files
         for prompt in prompts {
             let session = SessionStore.shared.newSession()
             scripted.append(session)
@@ -80,12 +107,10 @@ enum Automation {
                 try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
                 session.workingDirectory = url
             }
-            let show = value("--show") ?? ""
-            if show.contains("browser") { session.showBrowser = true }
-            if show.contains("tasks") { session.showInspector = true }
-            if show.contains("artifacts") { session.showArtifacts = true }
-            session.send(prompt, images: images)
+            applyPanes(session)
+            session.send(prompt, images: images, attachments: attachments)
             images = []
+            attachments = []
         }
         if let first = SessionStore.shared.sessions.last(where: { $0.isBusy }), prompts.count > 1 {
             SessionStore.shared.selectedID = first.id
