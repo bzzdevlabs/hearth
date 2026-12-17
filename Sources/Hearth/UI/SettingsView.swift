@@ -97,7 +97,10 @@ private struct GeneralSettings: View {
             Section("MLX server") {
                 LabeledContent("Status") {
                     switch models.mlxState {
-                    case .running: Text("Running on port \(String(OMLXServer.port))").foregroundStyle(.secondary)
+                    case .running:
+                        Text("Running on port \(String(OMLXServer.port))" + (models.mlxKernels == false ? " · without native kernels" : models.mlxKernels == true ? " · native kernels" : ""))
+                            .foregroundStyle(.secondary)
+                            .help(models.mlxKernels == false ? "This oMLX build lacks its native kernels: prompts are read about a third slower. The oMLX app (github.com/jundot/omlx) includes them; with it in Applications, Hearth uses it." : "")
                     case .missing: Text("oMLX is not installed (brew install jundot/omlx/omlx)").foregroundStyle(.secondary).textSelection(.enabled)
                     case .stopped: Text("Idle: no MLX model installed").foregroundStyle(.secondary)
                     case .failed(let m): Text(m).foregroundStyle(.red)
@@ -107,6 +110,12 @@ private struct GeneralSettings: View {
                 Picker("Prompt cache on disk", selection: $settings.v.mlxCacheGB) {
                     ForEach([1, 2, 4, 8, 16], id: \.self) { Text("up to \($0) GB").tag($0) }
                 }
+                Picker("Memory left to other apps", selection: $settings.v.mlxMemoryGuard) {
+                    Text("Generous (about 20%)").tag("safe")
+                    Text("Balanced (about 8%)").tag("balanced")
+                    Text("Minimal (about 2%)").tag("aggressive")
+                }
+                .help("With a model close to the size of the free memory, the server refuses requests when other apps grow (a virtual machine, a browser). Minimal lets the model keep working; other apps may slow down.")
                 Text("Hearth runs its own oMLX server for MLX models, with its data in ~/.hearth/omlx and models in ~/.hearth/models, and stops it on quit. The prompt cache lets long conversations resume without re-reading them; a new limit applies the next time Hearth starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }

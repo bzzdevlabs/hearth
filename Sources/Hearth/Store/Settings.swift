@@ -25,6 +25,10 @@ struct SettingsData: Codable, Equatable {
     var mlxKey = ""
     /// Upper limit of the MLX server's on-disk prompt cache.
     var mlxCacheGB = 4
+    /// How much memory the MLX server leaves to other apps: "safe", "balanced" or "aggressive" (oMLX's memory guard).
+    var mlxMemoryGuard = "balanced"
+    /// MLX models whose own Python code (tokenizer, chat format) the user allowed to run.
+    var mlxTrustedCode: [String] = []
     /// Keep the default model and the helper model in memory while Hearth is open.
     var keepLoaded = true
     /// Let the helper model read web pages and hand the session's model a short digest.
@@ -54,6 +58,8 @@ struct SettingsData: Codable, Equatable {
         keepAliveMinutes = try c.decodeIfPresent(Int.self, forKey: .keepAliveMinutes) ?? d.keepAliveMinutes
         mlxKey = try c.decodeIfPresent(String.self, forKey: .mlxKey) ?? d.mlxKey
         mlxCacheGB = try c.decodeIfPresent(Int.self, forKey: .mlxCacheGB) ?? d.mlxCacheGB
+        mlxMemoryGuard = try c.decodeIfPresent(String.self, forKey: .mlxMemoryGuard) ?? d.mlxMemoryGuard
+        mlxTrustedCode = try c.decodeIfPresent([String].self, forKey: .mlxTrustedCode) ?? d.mlxTrustedCode
         keepLoaded = try c.decodeIfPresent(Bool.self, forKey: .keepLoaded) ?? d.keepLoaded
         digestWeb = try c.decodeIfPresent(Bool.self, forKey: .digestWeb) ?? d.digestWeb
         openAIBaseURL = try c.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? d.openAIBaseURL
@@ -79,6 +85,7 @@ final class AppSettings {
         OpenAIClient.apiKey = v.openAIKey
         OMLXServer.apiKey = v.mlxKey
         OMLXServer.cacheGB = v.mlxCacheGB
+        OMLXServer.memoryGuard = v.mlxMemoryGuard
         ChatRequest.pinned = v.keepLoaded && !v.utilityModel.isEmpty ? [v.utilityModel] : []
     }
     /// Launch-argument override of the context length (testing only, never saved).

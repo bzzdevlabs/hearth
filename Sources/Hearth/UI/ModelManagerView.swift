@@ -150,6 +150,7 @@ struct ModelManagerView: View {
 
     @State private var freeDiskBytes: Int64?
     @State private var pendingDelete: String?
+    @State private var pendingTrust: String?
     @State private var customTag = ""
     @State private var refreshing = false
 
@@ -196,6 +197,19 @@ struct ModelManagerView: View {
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: {
             Text("This removes the model from disk. You can download it again later.")
+        }
+        .confirmationDialog(
+            "Let \(pendingTrust.map(OpenAIClient.modelID) ?? "") run its own code?",
+            isPresented: Binding(get: { pendingTrust != nil }, set: { if !$0 { pendingTrust = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Allow") {
+                if let name = pendingTrust { Task { await store.trustMLXCode(name) } }
+                pendingTrust = nil
+            }
+            Button("Cancel", role: .cancel) { pendingTrust = nil }
+        } message: {
+            Text("This model's folder contains Python files (its tokenizer and chat format) that the MLX server must run to load it. They run with your user's rights, like any program. Allow this only for a model downloaded from a publisher you trust.")
         }
     }
 
@@ -367,6 +381,10 @@ struct ModelManagerView: View {
                 if loaded != nil {
                     Button("Unload") { Task { await store.unload(m.name) } }
                         .help("Free this model's memory now")
+                }
+                if OMLXServer.isMLX(m.name), store.mlxNeedsTrust.contains(OpenAIClient.modelID(m.name)) {
+                    Button("Allow its code…") { pendingTrust = m.name }
+                        .help("This model ships its own tokenizer code and cannot load until you allow it to run")
                 }
                 Button("Delete", role: .destructive) { pendingDelete = m.name }
             }

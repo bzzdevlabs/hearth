@@ -24,6 +24,11 @@ in Settings.
   Hugging Face for MLX models), delete, unload, a memory indicator that reports what is left for
   other apps, and per-model context and effort defaults. The default model and the helper model
   can stay loaded together so neither is reloaded in the middle of a task.
+- **MLX models tuned for the machine**: Hearth sets the server options that were measured fastest for a model
+  (for Qwen4: its 13 GB lookup table left on disk, two drafted tokens per step), asks before a model may run the
+  tokenizer code it ships, and lets you choose how much memory the server leaves to other apps.
+- **Guards for small models**: a turn that only reasons without end is cut and asked to act; after several
+  turns of commands with no file changed the model is asked to stop probing and name the cause.
 - **Context management**: old tool results are trimmed and the conversation is summarised before
   the context fills up.
 - **Web digests**: when a small helper model is set, it reads fetched pages and the top search
@@ -48,7 +53,9 @@ in Settings.
 ## Requirements
 
 - macOS 14 or later on Apple Silicon
-- Ollama (`brew install ollama`) and, for MLX models, oMLX (`brew install jundot/omlx/omlx`)
+- Ollama (`brew install ollama`) and, for MLX models, oMLX: the [oMLX app](https://github.com/jundot/omlx/releases)
+  in Applications (Hearth runs the server inside it; that build has the native kernels, which read prompts
+  about a third faster), or `brew install jundot/omlx/omlx`
 - Swift toolchain: Xcode, or the Command Line Tools alone
 
 ## Build and run
@@ -92,6 +99,20 @@ Measured on a MacBook Pro M1 Pro with 32 GB, reasoning effort low, 32k context:
 | `Inkling-2-Mini-oQ3e-mtp` (oMLX) | 41 | 10 min | 25 tok/s | 15 GB |
 | `qwen3.5:4b-q4_K_M` | 9 (timed out at 30 min) | 30 min | 18 tok/s | 3.8 GB |
 | `mimo-v2.6:9b-q4_K_M` | 5 (timed out at 30 min) | 30 min | 13 tok/s | about 8 GB |
+
+`scripts/minitasks/` holds five small tasks with hidden checks (fix a package, write a log analyser, write an
+expression evaluator, answer questions on messy CSV files, implement an invoicing rule set). Measured in
+December 2026, one run each, Qwen4 through Hearth on the M1 Pro, the Claude models through Claude Code:
+
+| Model | Hidden checks passed (276) | Time for the five tasks |
+|---|---|---|
+| Claude Sonnet 5.5 | 276 | 2 min |
+| Claude Haiku 5.5 | 276 | 9 min (7 of them in one task) |
+| `Qwen4-35B-A3B-oQ2.5h-mtp` (oMLX, 15 GB) | 264 | 38 min (one task stopped at its 20 min limit) |
+
+On four of these tasks an earlier Qwen4 run passed 204 of 205 checks in 52 minutes; the same task took between 7
+and 49 turns from one run to the next. A local model of this size gets small, well-specified tasks right most of
+the time; what separates it from the cloud models here is time and steadiness, then careful reading of rules.
 
 Inkling 2 Mini is the default, in its 3-bit oQ3e build on the MLX server. The Ollama build leaves little memory for other apps on a 32 GB
 machine (7 % free at the median, memory-pressure warnings 28 % of the time during the task); the app

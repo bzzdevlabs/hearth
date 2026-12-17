@@ -35,6 +35,7 @@ final class OMLXServer {
     /// Set from Settings before the server starts.
     nonisolated(unsafe) static var apiKey = ""
     nonisolated(unsafe) static var cacheGB = 4
+    nonisolated(unsafe) static var memoryGuard = "balanced"
 
     static var dataDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/omlx") }
     static var modelDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/models") }
@@ -55,8 +56,12 @@ final class OMLXServer {
         session = URLSession(configuration: cfg)
     }
 
+    /// The oMLX command to run. The oMLX app comes first: its build includes the native Metal kernels, which the
+    /// Homebrew build only has when built with full Xcode. Measured on an M1 Pro with Qwen4-35B-A3B: same decoding
+    /// speed, prompts read 45 to 65% faster (181 -> 263 tokens/s at 5k tokens, 160 -> 263 at 10k).
     static func findBinary() -> String? {
-        ["/opt/homebrew/bin/omlx", "/usr/local/bin/omlx", NSHomeDirectory() + "/.local/bin/omlx"]
+        ["/Applications/oMLX.app/Contents/MacOS/omlx-cli", NSHomeDirectory() + "/Applications/oMLX.app/Contents/MacOS/omlx-cli",
+         "/opt/homebrew/bin/omlx", "/usr/local/bin/omlx", NSHomeDirectory() + "/.local/bin/omlx"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
@@ -87,7 +92,9 @@ final class OMLXServer {
                        "--headless",
                        "--api-key", Self.apiKey,
                        // oMLX keeps processed prompts on disk to resume conversations fast; its default limit is 100 GB.
-                       "--paged-ssd-cache-max-size", "\(max(1, Self.cacheGB))GB"]
+                       "--paged-ssd-cache-max-size", "\(max(1, Self.cacheGB))GB",
+                       // How much memory stays free for other apps; a tighter reserve lets a large model run next to them.
+                       "--memory-guard", ["safe", "balanced", "aggressive"].contains(Self.memoryGuard) ? Self.memoryGuard : "balanced"]
         p.currentDirectoryURL = Self.dataDirectory
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
@@ -152,12 +159,91 @@ final class OMLXServer {
         }.sorted { $0.id < $1.id }
     }
 
+    /// Whether the running server has its native kernels (nil when it does not say).
+    func nativeKernels() async -> Bool? {
+        guard let o = try? await json(request("/api/status", timeout: 4)), let k = o["custom_kernels"] as? [String: Any], !k.isEmpty else { return nil }
+        return k.values.contains { ($0 as? [String: Any])?["available"] as? Bool == true }
+    }
+
     func load(_ id: String) async throws { try await json(request("/admin/api/models/\(Self.path(id))/load", method: "POST")) }
     func unload(_ id: String) async throws { try await json(request("/admin/api/models/\(Self.path(id))/unload", method: "POST", timeout: 60)) }
 
     /// A pinned model is never evicted or timed out by the server.
     func setPinned(_ id: String, _ pinned: Bool) async throws {
         try await json(request("/admin/api/models/\(Self.path(id))/settings", method: "PUT", body: ["is_pinned": pinned], timeout: 20))
+    }
+
+    // MARK: Tuning
+
+    /// What a model folder tells about the model, as far as tuning needs to know.
+    struct Traits: Equatable {
+        var modelType = ""
+        /// The folder ships Python code (tokenizer, chat format) that the server only runs when told to trust it.
+        var shipsCode = false
+        /// The checkpoint contains a multi-token-prediction head.
+        var hasMTP = false
+    }
+
+    /// The folder of a model: directly in the model directory or one level down (<organisation>/<model>).
+    static func folder(of id: String) -> URL? {
+        let fm = FileManager.default
+        var candidates = [modelDirectory.appendingPathComponent(id)]
+        for org in (try? fm.contentsOfDirectory(at: modelDirectory, includingPropertiesForKeys: nil)) ?? [] {
+            candidates.append(org.appendingPathComponent(id))
+        }
+        return candidates.first { fm.fileExists(atPath: $0.appendingPathComponent("config.json").path) }
+    }
+
+    static func traits(of id: String) -> Traits? {
+        guard let dir = folder(of: id),
+              let data = try? Data(contentsOf: dir.appendingPathComponent("config.json")),
+              let cfg = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        var t = Traits()
+        t.modelType = cfg["model_type"] as? String ?? ""
+        let text = cfg["text_config"] as? [String: Any] ?? cfg
+        t.hasMTP = text["mtp"] != nil || ((text["mtp_num_hidden_layers"] as? NSNumber)?.intValue ?? 0) > 0
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        t.shipsCode = files.contains { $0.hasSuffix(".py") }
+        return t
+    }
+
+    /// Server settings that make a model faster or smaller on this Mac. Values come from measurements on an
+    /// M1 Pro with 32 GB (scripts/minitasks, scripts/bench.py); they only name settings of the oMLX server.
+    static func tuning(for t: Traits, memoryGB: Int) -> [String: Any] {
+        var s: [String: Any] = [:]
+        if t.modelType == "qwen4_moe" {
+            // The 20B n-gram table is a lookup read a few rows per token: left on disk it frees about 13 GB
+            // for a few percent of speed. With less than 48 GB the model does not fit otherwise.
+            if memoryGB < 48 { s["qwen4_ple_ssd_offload"] = true }
+            // Drafting two tokens per step was the fastest setting on every kind of output (prose 45, code 54 tok/s
+            // against 40 without); the server's adaptive default was slower than no drafting on prose.
+            if t.hasMTP { s["mtp_enabled"] = true; s["mtp_fixed_depth"] = 2 }
+        }
+        return s
+    }
+
+    /// Settings the server holds for a model (its model_settings.json; empty when it has none yet).
+    static func storedSettings(_ id: String) -> [String: Any] {
+        guard let data = try? Data(contentsOf: dataDirectory.appendingPathComponent("model_settings.json")),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let models = root["models"] as? [String: Any] else { return [:] }
+        return models[id] as? [String: Any] ?? [:]
+    }
+
+    /// Applies the tuning for a model, and the user's decision about its code. Returns true when something changed.
+    /// Settings take effect the next time the server loads the model.
+    @discardableResult
+    func applyTuning(_ id: String, trustCode: Bool) async -> Bool {
+        guard let t = Self.traits(of: id) else { return false }
+        var want = Self.tuning(for: t, memoryGB: Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824))
+        if t.shipsCode { want["trust_remote_code"] = trustCode }
+        let have = Self.storedSettings(id)
+        let changes = want.filter { key, value in
+            guard let current = have[key] else { return true }
+            return !(current as AnyObject).isEqual(value)
+        }
+        guard !changes.isEmpty else { return false }
+        return (try? await json(request("/admin/api/models/\(Self.path(id))/settings", method: "PUT", body: changes, timeout: 20))) != nil
     }
 
     func delete(_ id: String) async throws {

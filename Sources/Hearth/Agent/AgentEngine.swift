@@ -13,7 +13,11 @@ enum Engine {
     /// Stream one completion. `onDelta` is called at most ~25 times a second with the text received
     /// since the previous call and the number of chunks (≈ tokens) it covers.
     @MainActor
-    static func stream(_ req: ChatRequest, onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
+    /// A turn that only reasons for this many characters (about 7,000 tokens, two to three minutes on a laptop) is
+    /// cut: some models, Qwen4 at higher effort among them, can reason without end and never act.
+    static let thinkingLimit = Int(ProcessInfo.processInfo.environment["HEARTH_THINKING_LIMIT"] ?? "") ?? 28_000
+
+    static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
         var out = Completion()
         var pendingContent = "", pendingThinking = ""
         var pendingTokens = 0
@@ -29,6 +33,12 @@ enum Engine {
             if chunk.done {
                 out.stats = chunk.stats
                 out.doneReason = chunk.doneReason
+            }
+            if let limit = thinkingLimit, !chunk.done, out.content.isEmpty, out.calls.isEmpty, out.thinking.count > limit {
+                // Leaving the loop ends the stream, which cancels the request on the server.
+                if !pendingThinking.isEmpty { onDelta("", pendingThinking, pendingTokens) }
+                out.doneReason = "thinking_limit"
+                return out
             }
             let now = Date()
             if chunk.done || now.timeIntervalSince(lastFlush) > 0.04 {
@@ -198,6 +208,9 @@ extension Session {
         var steps = 0
         var nudged = false
         var repeats: [String: Int] = [:]
+        var probing = 0
+        var probingNotes = 0
+        var thinkingCuts = 0
 
         do {
             while true {
@@ -216,7 +229,7 @@ extension Session {
 
                 var req = ChatRequest(model: model, messages: wireContext(system: system, vision: vision), tools: tools, think: think, numCtx: numCtx)
                 req.temperature = tools.isEmpty ? nil : 0.6
-                let done = try await Engine.stream(req) { [weak self] content, thinking, tokens in
+                let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit) { [weak self] content, thinking, tokens in
                     guard let self else { return }
                     if self.liveStartedAt == nil { self.liveStartedAt = Date() }
                     self.liveTokens += tokens
@@ -237,6 +250,20 @@ extension Session {
                     c.preview = ToolRegistry.find(c.name)?.preview(c.arguments) ?? c.name
                     c.label = ToolRegistry.find(c.name)?.label(c.arguments)
                     return c
+                }
+                if done.doneReason == "thinking_limit" {
+                    // Runaway reasoning: keep the start of it for the record, drop it from what the model reads back
+                    // (a long loop in the context invites another one), and ask for an action.
+                    thinkingCuts += 1
+                    msg.thinking = String(msg.thinking.prefix(1500)) + "\n… [reasoning cut by the app after \(Engine.thinkingLimit / 1000)k characters]"
+                    live = nil
+                    messages.append(msg)
+                    if thinkingCuts >= 3 {
+                        messages.append(ChatMessage(role: .assistant, content: "_Stopped: the model kept reasoning without acting. Try a lower reasoning effort, or split the task._"))
+                        break
+                    }
+                    messages.append(ChatMessage(role: .user, content: "Note from the app: you reasoned for a long time without acting, so that reasoning was cut. Do not start over. Decide with what you know: make the next tool call now, or give your answer.", hidden: true))
+                    continue
                 }
                 if done.doneReason == "length", msg.toolCalls.isEmpty {
                     msg.content += "\n\n_(Output limit reached.)_"
@@ -267,9 +294,21 @@ extension Session {
                 }
 
                 let toolMessages = await executeCalls(tools: tools, vision: vision)
+                let called = Set((live?.toolCalls ?? []).map(\.name))
                 if let finished = live { messages.append(finished) }
                 messages.append(contentsOf: toolMessages)
                 live = nil
+                // Guard against probing without progress: small models can spend dozens of turns running one
+                // experiment after another on a bug they have not reasoned about. After six turns of commands
+                // with no file written, ask for the reasoning, at most twice in a run (a model that verifies
+                // its finished work also runs commands in a row; the note costs it one turn).
+                if called.contains("write_file") || called.contains("edit_file") { probing = 0 }
+                else if called.contains("run_command") { probing += 1 }
+                if probing >= 6, probingNotes < 2 {
+                    probing = 0
+                    probingNotes += 1
+                    messages.append(ChatMessage(role: .user, content: "Note from the app: you have run several commands in a row without changing a file. Stop probing. Think carefully about what the results so far prove, name the single most likely cause, and fix it in one edit. If you cannot name the cause, re-read the specification and the exact input first.", hidden: true))
+                }
                 touch()
             }
         } catch {

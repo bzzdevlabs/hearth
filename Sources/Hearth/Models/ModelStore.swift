@@ -75,6 +75,11 @@ struct PullTracker {
     /// The built-in MLX server: nil while starting or when it is not used.
     var mlxState: OMLXServer.State?
     var mlxModels: [MLXModel] = []
+    /// Whether the MLX server runs with its native kernels (nil = unknown).
+    var mlxKernels: Bool?
+    /// MLX models that ship their own Python code and that the user has not yet allowed to run it: they cannot load.
+    var mlxNeedsTrust: Set<String> = []
+    @ObservationIgnored private var tunedMLX: Set<String> = []
     @ObservationIgnored private var mlxTasks: [String: String] = [:]     // pull tag -> download task id
     var installed: [OllamaModel] = []
     var running: [RunningModel] = []
@@ -117,6 +122,7 @@ struct PullTracker {
         guard force || OMLXServer.hasModels || OMLXServer.isMLX(AppSettings.shared.v.defaultModel) else { mlxState = .stopped; return }
         if mlxState != .running { mlxState = nil }
         mlxState = await OMLXServer.shared.ensureRunning()
+        if mlxState == .running { mlxKernels = await OMLXServer.shared.nativeKernels() }
     }
 
     /// Loads the default model and the helper model ahead of the first message and keeps them loaded,
@@ -139,11 +145,35 @@ struct PullTracker {
         await refreshRunning()
     }
 
+    /// Gives each MLX model its server settings once per launch (see OMLXServer.tuning) and notes which ones wait
+    /// for the user's permission to run the code they ship.
+    private func tuneMLX(_ ids: [String]) async {
+        let trusted = Set(AppSettings.shared.v.mlxTrustedCode)
+        var waiting: Set<String> = []
+        for id in ids {
+            if OMLXServer.traits(of: id)?.shipsCode == true, !trusted.contains(id) { waiting.insert(id) }
+            guard !tunedMLX.contains(id) else { continue }
+            tunedMLX.insert(id)
+            await OMLXServer.shared.applyTuning(id, trustCode: trusted.contains(id))
+        }
+        if waiting != mlxNeedsTrust { mlxNeedsTrust = waiting }
+    }
+
+    /// Records that the user allows an MLX model to run the Python code in its folder, and tells the server.
+    func trustMLXCode(_ name: String) async {
+        let id = OpenAIClient.modelID(name)
+        if !AppSettings.shared.v.mlxTrustedCode.contains(id) { AppSettings.shared.v.mlxTrustedCode.append(id) }
+        await OMLXServer.shared.applyTuning(id, trustCode: true)
+        mlxNeedsTrust.remove(id)
+        await refresh()
+    }
+
     /// Models of the built-in MLX server ("mlx://<id>") and of the other server set in Settings ("openai://<id>").
     private func remoteModels() async -> [OllamaModel] {
         var out: [OllamaModel] = []
         if mlxState == .running, let list = try? await OMLXServer.shared.models() {
             mlxModels = list
+            await tuneMLX(list.map(\.id))
             out += list.map { OllamaModel(name: OMLXServer.name($0.id), size: $0.estimatedBytes, family: "MLX",
                                           parameterSize: "", quantization: "MLX", contextLength: $0.contextLength, modifiedAt: nil) }
         } else {

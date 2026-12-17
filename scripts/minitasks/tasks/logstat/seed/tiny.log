@@ -1,0 +1,7 @@
+192.0.2.10 - - [10/Mar/2026:13:55:36 +0000] "GET /api/items?page=2 HTTP/1.1" 200 1532 "-" "curl/8.4.0" 0.120
+192.0.2.10 - alice [10/Mar/2026:13:58:01 +0000] "POST /login HTTP/1.1" 401 310 "https://example.org/" "Mozilla/5.0 (Macintosh)" 0.045
+192.0.2.11 - - [10/Mar/2026:16:02:10 +0200] "GET /api/items HTTP/1.1" 200 1532 "-" "curl/8.4.0" 0.300
+this line is not a log entry
+2001:db8::1 - - [10/Mar/2026:09:05:00 -0500] "GET /static/app.js HTTP/1.1" 304 - "-" "Mozilla/5.0 (X11; Linux x86_64)" 0.004
+
+192.0.2.12 - bob [10/Mar/2026:14:10:59 +0000] "GET /checkout HTTP/1.1" 503 88 "-" "python-requests/2.32" 2.750

@@ -73,7 +73,7 @@ final class OpenAIClient {
             "model": Self.modelID(r.model),
             "stream": true,
             "stream_options": ["include_usage": true],
-            "messages": Self.wireMessages(r.messages),
+            "messages": Self.wireMessages(r.messages, reasoning: OMLXServer.isMLX(r.model) && ProcessInfo.processInfo.environment["HEARTH_REASONING_BACK"] == "1"),
         ]
         if !r.tools.isEmpty {
             body["tools"] = r.tools.map { t in
@@ -113,7 +113,7 @@ final class OpenAIClient {
                         guard let data = payload.data(using: .utf8),
                               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
                         if let err = obj["error"] {
-                            throw OllamaError(message: ((err as? [String: Any])?["message"] as? String) ?? "\(err)")
+                            throw OllamaError(message: Self.explain(((err as? [String: Any])?["message"] as? String) ?? "\(err)"))
                         }
                         if let u = obj["usage"] as? [String: Any] { usage = u }
                         var chunk = ChatChunk()
@@ -138,7 +138,7 @@ final class OpenAIClient {
                     if status >= 400 {
                         let obj = (try? JSONSerialization.jsonObject(with: Data(errorBody.utf8))) as? [String: Any]
                         let message = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["detail"] as? String)
-                        throw OllamaError(message: message ?? "The OpenAI-compatible server returned HTTP \(status)")
+                        throw OllamaError(message: message.map(Self.explain) ?? "The OpenAI-compatible server returned HTTP \(status)")
                     }
                     if finish == nil && usage.isEmpty && !Task.isCancelled {
                         throw OllamaError(message: "The model stream ended unexpectedly.")
@@ -167,11 +167,26 @@ final class OpenAIClient {
         }
     }
 
-    static func wireMessages(_ messages: [ChatMessage]) -> [[String: Any]] {
+    /// Server errors a user can act on, said in Hearth's terms.
+    static func explain(_ message: String) -> String {
+        if message.contains("trust_remote_code") || message.contains("custom code which must be executed") {
+            return "This model ships its own tokenizer code and has not been allowed to run it. Open Models and choose “Allow its code…” next to it, then send the message again."
+        }
+        if message.contains("memory guard") {
+            return "The MLX server refused the request because too little memory is free for this model right now. Close a large app (a virtual machine, a browser), or set “Memory left to other apps” to Minimal in Settings.\n\n" + message
+        }
+        return message
+    }
+
+    static func wireMessages(_ messages: [ChatMessage], reasoning: Bool = false) -> [[String: Any]] {
         messages.map { m in
             switch m.role {
             case .assistant:
                 var d: [String: Any] = ["role": "assistant", "content": m.content]
+                // Qwen4's chat format can keep earlier reasoning when it comes back in this field. Off unless
+                // HEARTH_REASONING_BACK=1: on the mini tasks it made the model reason several times more per turn
+                // (10-14k output tokens a task against 3-5k) for the same score, so it is not the default.
+                if reasoning, !m.thinking.isEmpty { d["reasoning_content"] = m.thinking }
                 if !m.toolCalls.isEmpty {
                     d["tool_calls"] = m.toolCalls.map { tc in
                         ["id": tc.id, "type": "function",

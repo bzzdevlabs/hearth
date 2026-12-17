@@ -1,0 +1,41 @@
+{
+  "requests": 5,
+  "unique_ips": 4,
+  "bytes": 3462,
+  "status_classes": {
+    "1xx": 0,
+    "2xx": 2,
+    "3xx": 1,
+    "4xx": 1,
+    "5xx": 1
+  },
+  "top_paths": [
+    [
+      "/api/items",
+      2
+    ],
+    [
+      "/checkout",
+      1
+    ],
+    [
+      "/login",
+      1
+    ]
+  ],
+  "methods": {
+    "GET": 4,
+    "POST": 1
+  },
+  "per_hour": {
+    "2026-03-10T13": 2,
+    "2026-03-10T14": 3
+  },
+  "response_time": {
+    "p50": 0.12,
+    "p95": 2.75,
+    "max": 2.75
+  },
+  "error_rate": 0.2,
+  "malformed": 1
+}
