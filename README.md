@@ -102,17 +102,20 @@ Measured on a MacBook Pro M1 Pro with 32 GB, reasoning effort low, 32k context:
 
 `scripts/minitasks/` holds five small tasks with hidden checks (fix a package, write a log analyser, write an
 expression evaluator, answer questions on messy CSV files, implement an invoicing rule set). Measured in
-December 2026, one run each, Qwen4 through Hearth on the M1 Pro, the Claude models through Claude Code:
+December 2026, one run each, the local models through Hearth on the M1 Pro, the Claude models through Claude Code:
 
-| Model | Hidden checks passed (276) | Time for the five tasks |
-|---|---|---|
-| Claude Sonnet 5.5 | 276 | 2 min |
-| Claude Haiku 5.5 | 276 | 9 min (7 of them in one task) |
-| `Qwen4-35B-A3B-oQ2.5h-mtp` (oMLX, 15 GB) | 264 | 38 min (one task stopped at its 20 min limit) |
+| Model | Hidden checks passed (276) | Time for the five tasks | Turns per task |
+|---|---|---|---|
+| Claude Sonnet 5.5 | 276 | 2 min | |
+| Claude Haiku 5.5 | 276 | 9 min (7 of them in one task) | |
+| `Inkling-2-Mini-oQ3e-mtp` (oMLX, 14 GB, 22 tok/s) | 276 | 26 min | 5 to 10 |
+| `Qwen4-35B-A3B-oQ2.5h-mtp` (oMLX, 15 GB, 44 tok/s) | 264 | 38 min (one task stopped at its 20 min limit) | 6 to 29 |
 
-On four of these tasks an earlier Qwen4 run passed 204 of 205 checks in 52 minutes; the same task took between 7
-and 49 turns from one run to the next. A local model of this size gets small, well-specified tasks right most of
-the time; what separates it from the cloud models here is time and steadiness, then careful reading of rules.
+Qwen4 writes tokens twice as fast as Inkling 2 Mini and still finished later with a lower score: it took more
+turns, wrote two to three times more text, and lost points on rules that need careful reading. On four of these
+tasks an earlier Qwen4 run passed 204 of 205 checks in 52 minutes, and the same task took it between 7 and 49
+turns from one run to the next. What separates these local models from the cloud models on small, well-specified
+tasks is time first (10 to 20 times longer), then steadiness.
 
 Inkling 2 Mini is the default, in its 3-bit oQ3e build on the MLX server. The Ollama build leaves little memory for other apps on a 32 GB
 machine (7 % free at the median, memory-pressure warnings 28 % of the time during the task); the app

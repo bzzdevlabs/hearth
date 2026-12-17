@@ -219,6 +219,11 @@ final class OMLXServer {
             // against 40 without); the server's adaptive default was slower than no drafting on prose.
             if t.hasMTP { s["mtp_enabled"] = true; s["mtp_fixed_depth"] = 2 }
         }
+        if t.modelType.hasPrefix("inkling2") {
+            // Drafting does not pay for Inkling 2 Mini on this class of Mac: 25.5 tok/s without it on prose and
+            // code, 19.6 to 24.8 with it at any depth (only JSON gained, 8% at depth 1).
+            s["mtp_enabled"] = false
+        }
         return s
     }
 
