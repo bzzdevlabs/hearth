@@ -100,7 +100,8 @@ final class OllamaClient {
         r.httpMethod = method
         if let timeout { r.timeoutInterval = timeout }
         if let body {
-            r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            // Sorted keys keep the tool list byte-identical between requests (see OpenAIClient), which prompt caches need.
+            r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         return r

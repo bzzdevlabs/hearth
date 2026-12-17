@@ -47,7 +47,10 @@ final class OpenAIClient {
         if !target.key.isEmpty { r.setValue("Bearer \(target.key)", forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpMethod = "POST"
-            r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            // Sorted keys: a Swift dictionary lists its keys in a different order each time it is built, and the
+            // server renders the tool list into the prompt in the order it receives. Without a stable order no two
+            // requests share a prompt prefix, so the server's prompt cache never hits and every turn re-reads everything.
+            r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         return r
