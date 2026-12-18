@@ -296,7 +296,13 @@ struct PullTracker {
         guard !tag.isEmpty, pulls[tag]?.isActive != true else { return }
         pullTasks[tag]?.cancel()
         pulls[tag] = PullState(status: "Starting…")
-        if let repo = Self.mlxRepo(for: tag) { startMLXPull(tag, repo: repo); return }
+        if let repo = Self.mlxRepo(for: tag) {
+            guard OMLXServer.canChangeModels else {
+                pulls[tag] = PullState(status: "", error: "The MLX models on this Mac are shared (\(OMLXServer.modelDirectory.path)) and managed by another account: ask that account to download this one.", isActive: false)
+                return
+            }
+            startMLXPull(tag, repo: repo); return
+        }
         let client = self.client
         pullTasks[tag] = Task { @MainActor [weak self] in
             var tracker = PullTracker()
@@ -401,6 +407,10 @@ struct PullTracker {
 
     func delete(_ name: String) async {
         if OMLXServer.isMLX(name) {
+            guard OMLXServer.canChangeModels else {
+                lastError = "The MLX models on this Mac are shared and managed by another account: \(OpenAIClient.modelID(name)) can only be removed from that account."
+                return
+            }
             do { try await OMLXServer.shared.delete(OpenAIClient.modelID(name)) }
             catch { lastError = "Could not delete \(OpenAIClient.modelID(name)): \(error.localizedDescription)" }
             detailsByName[name] = nil

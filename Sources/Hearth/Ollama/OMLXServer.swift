@@ -39,7 +39,21 @@ final class OMLXServer {
     nonisolated(unsafe) static var offline = false
 
     static var dataDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/omlx") }
-    static var modelDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/models") }
+    /// Models for every account on this Mac. When this folder exists it is the one served, in place of the
+    /// account's own: one copy of a 13 GB model then serves all accounts. Whoever owns it manages it.
+    static let sharedModelDirectory = URL(fileURLWithPath: "/Users/Shared/Hearth/models")
+    static var modelDirectory: URL {
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: sharedModelDirectory.path, isDirectory: &isFolder), isFolder.boolValue {
+            return sharedModelDirectory
+        }
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/models")
+    }
+    /// False when the models are shared and belong to another account: this one can use them, not change them.
+    static var canChangeModels: Bool {
+        let path = modelDirectory.path
+        return !FileManager.default.fileExists(atPath: path) || FileManager.default.isWritableFile(atPath: path)
+    }
 
     static func isMLX(_ model: String) -> Bool { model.hasPrefix(prefix) }
     static func name(_ id: String) -> String { prefix + id }
@@ -70,8 +84,13 @@ final class OMLXServer {
 
     /// True when there is at least one model folder to serve.
     static var hasModels: Bool {
-        let items = (try? FileManager.default.contentsOfDirectory(at: modelDirectory, includingPropertiesForKeys: nil)) ?? []
-        return items.contains { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config.json").path) }
+        // A model sits directly in the folder or one level down, under its publisher's name.
+        let fm = FileManager.default
+        func holdsModel(_ url: URL) -> Bool { fm.fileExists(atPath: url.appendingPathComponent("config.json").path) }
+        let items = (try? fm.contentsOfDirectory(at: modelDirectory, includingPropertiesForKeys: nil)) ?? []
+        return items.contains { item in
+            holdsModel(item) || ((try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)) ?? []).contains(where: holdsModel)
+        }
     }
 
     // MARK: Lifecycle

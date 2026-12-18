@@ -35,6 +35,9 @@ in Settings.
   that fit the folder and the request; the model can read the others.
 - **Checks the work before finishing**: when the model says it is done after changing files, Hearth runs the
   folder's build and tests (Go, Rust, TypeScript, Python, make) and hands back any failure, twice at most.
+- **One copy of a model for every account**: when `/Users/Shared/Hearth/models` exists, Hearth serves the MLX
+  models in it instead of the account's own folder. The account that owns the folder downloads and removes
+  models; the others use them.
 - **Reasoning under control**: each effort level is a budget of reasoning tokens enforced by the MLX server
   (off 64, low 500, medium 2,000, high 8,000). Some local models ignore the level itself: Inkling 2 Mini planned
   for six minutes before writing at "low" and at "none" alike; with a budget it acts.
