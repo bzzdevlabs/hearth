@@ -138,7 +138,15 @@ enum Engine {
         return chars * 10 / 35 + images * 600
     }
 
-    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false) -> String {
+    /// The project's instructions go last: everything before them is identical in every project, so the model
+    /// server's cache of the prompt's start is reused.
+    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false, project: Project? = nil) -> String {
+        let base = baseSystemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: isSubagent, offline: offline)
+        guard let project, !project.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return base }
+        return base + "\n\n# Project: \(project.name)\n" + project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func baseSystemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool) -> String {
         let names = Set(tools.map(\.name))
         var p = isSubagent
             ? "You are a subagent of Hearth, an AI agent running locally on the user's Mac. You were given one self-contained task. Complete it with the tools you have, then reply with a final report: the findings or result, concrete and complete, because the report is all the main agent will see. Do not ask questions; make reasonable assumptions and state them.\n"
@@ -277,7 +285,7 @@ extension Session {
                 playbooks += fresh
             }
         }
-        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline)
+        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline, project: project)
         if OMLXServer.isMLX(model) { await OMLXServer.shared.makeRoom(for: OpenAIClient.modelID(model)) }
         var steps = 0
         var nudged = false
@@ -757,7 +765,7 @@ extension Session {
         if !showInspector { setShown(.tasks, true) }
 
         var msgs = [
-            ChatMessage(role: .system, content: Engine.systemPrompt(tools: subTools, workingDirectory: workingDirectory, isSubagent: true)),
+            ChatMessage(role: .system, content: Engine.systemPrompt(tools: subTools, workingDirectory: workingDirectory, isSubagent: true, project: project)),
             ChatMessage(role: .user, content: prompt),
         ]
         var final = ""

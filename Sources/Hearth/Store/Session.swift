@@ -64,6 +64,8 @@ struct SessionData: Codable {
     var prunedIDs: [UUID] = []
     var createdAt = Date()
     var updatedAt = Date()
+    /// Optional, so sessions saved before projects existed still load.
+    var projectID: UUID?
 }
 
 @MainActor
@@ -80,6 +82,7 @@ final class Session: Identifiable {
     /// Tools the user chose "Always allow" for in this session.
     var allowedTools: Set<String>
     var workingDirectory: URL
+    var projectID: UUID?
     var createdAt: Date
     var updatedAt: Date
 
@@ -167,6 +170,7 @@ final class Session: Identifiable {
         disabledTools = Set(data.disabledTools)
         allowedTools = Set(data.allowedTools)
         workingDirectory = URL(fileURLWithPath: data.workingDirectory.isEmpty ? NSHomeDirectory() : data.workingDirectory, isDirectory: true)
+        projectID = data.projectID
         messages = data.messages
         tasks = data.tasks
         contextStart = min(data.contextStart, data.messages.count)
@@ -181,7 +185,14 @@ final class Session: Identifiable {
                     permissionMode: permissionMode, enabledGroups: Array(enabledGroups), disabledTools: Array(disabledTools),
                     allowedTools: Array(allowedTools), workingDirectory: workingDirectory.path, messages: messages,
                     tasks: tasks, contextStart: contextStart, contextSummary: contextSummary, prunedIDs: Array(prunedIDs),
-                    createdAt: createdAt, updatedAt: updatedAt)
+                    createdAt: createdAt, updatedAt: updatedAt, projectID: projectID)
+    }
+
+    var project: Project? { ProjectStore.shared.project(id: projectID) }
+
+    func move(to project: Project?) {
+        projectID = project?.id
+        touch()
     }
 
     func touch() {

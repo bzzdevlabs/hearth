@@ -15,6 +15,7 @@ struct EnvironmentPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 contextSection
+                if !ProjectStore.shared.projects.isEmpty || session.projectID != nil { projectSection }
                 folderSection
                 modelSection
                 connectorsSection
@@ -82,6 +83,32 @@ struct EnvironmentPane: View {
                 row("Speed", String(format: "%.0f tokens/s on the last answer", session.lastTokensPerSecond))
             }
             Text("When the window fills up, old tool results are shortened first, then older turns are summarised.")
+                .font(.caption).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Project
+
+    private var projectSection: some View {
+        let store = ProjectStore.shared
+        return section("Project") {
+            HStack(spacing: 8) {
+                Image(systemName: "folder.badge.gearshape").foregroundStyle(Color.accentColor)
+                Text(session.project?.name ?? "None").font(.callout.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Menu("Move to…") {
+                    Button("None") { session.move(to: nil) }
+                    ForEach(store.sorted) { p in
+                        Button { session.move(to: p) } label: {
+                            if p.id == session.projectID { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            Text("Moving a session changes the instructions it gets from the next message on; its folder, model and settings stay as they are.")
                 .font(.caption).foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

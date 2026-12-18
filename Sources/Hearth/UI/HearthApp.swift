@@ -13,7 +13,7 @@ struct HearthApp: App {
         .defaultSize(width: 1280, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Session") { SessionStore.shared.newSession() }
+                Button("New Session") { SessionStore.shared.newSessionLikeSelected() }
                     .keyboardShortcut("n")
             }
             CommandGroup(after: .appInfo) {

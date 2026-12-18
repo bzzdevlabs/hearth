@@ -9,6 +9,7 @@ struct SettingsView: View {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             PermissionSettings().tabItem { Label("Permissions", systemImage: "hand.raised") }.tag("permissions")
             ModelSettings().tabItem { Label("Models", systemImage: "cpu") }.tag("models")
+            ProjectSettings().tabItem { Label("Projects", systemImage: "folder.badge.gearshape") }.tag("projects")
         }
         .frame(width: 620, height: 520)
         .onChange(of: AppSettings.shared.v) { AppSettings.shared.save() }

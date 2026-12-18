@@ -14,6 +14,9 @@ in Settings.
 - **Several sessions at once**, each with its own model, reasoning effort, working folder, tool
   selection and permission mode. Titles are written automatically. The list sorts by last
   activity, creation date or title.
+- **Projects**: name a folder once with its model, reasoning effort, permissions, tools and standing
+  instructions, then start sessions in it with one click from the sidebar. The instructions go at
+  the end of the system prompt, so the model server's cache of its start is shared by every project.
 - **Tools**: read, write and edit files, search, run shell commands, web search and fetch, a
   per-session browser (navigate, read, click, type, screenshot), HTML widgets, a task list, and
   subagents that work in their own context.

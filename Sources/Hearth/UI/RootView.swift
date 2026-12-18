@@ -81,6 +81,7 @@ struct SidebarView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var renaming: Session?
     @State private var renameText = ""
+    @State private var editingProject: Project?
     @AppStorage("sessionSort") private var sortRaw = SessionSort.activity.rawValue
     @AppStorage("sessionSortReversed") private var sortReversed = false
     private var sort: SessionSort { SessionSort(rawValue: sortRaw) ?? .activity }
@@ -90,18 +91,24 @@ struct SidebarView: View {
     var body: some View {
         @Bindable var store = SessionStore.shared
         List(selection: $store.selectedID) {
-            ForEach(sort.groups(store.sessions, reversed: sortReversed), id: \.title) { group in
-                Section(group.title) {
-                    ForEach(group.sessions) { session in
-                        SessionRow(session: session)
-                            .tag(session.id)
-                            .contextMenu {
-                                Button("Rename…") { renameText = session.title; renaming = session }
-                                if session.isBusy { Button("Stop") { session.stop() } }
-                                Divider()
-                                Button("Delete", role: .destructive) { store.delete(session) }
-                            }
+            ForEach(projects.sorted) { project in
+                Section {
+                    ForEach(sort.groups(store.sessions.filter { $0.projectID == project.id }, reversed: sortReversed).flatMap(\.sessions)) { sessionRow($0) }
+                } header: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder").font(.caption2)
+                        Text(project.name).lineLimit(1)
+                        Spacer()
+                        Button { store.newSession(in: project) } label: { Image(systemName: "plus") }
+                            .buttonStyle(.plain)
+                            .help("New session in \(project.name)")
                     }
+                    .contextMenu { Button("Edit project…") { editingProject = project } }
+                }
+            }
+            ForEach(sort.groups(store.sessions.filter { $0.project == nil }, reversed: sortReversed), id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.sessions) { sessionRow($0) }
                 }
             }
         }
@@ -110,7 +117,7 @@ struct SidebarView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 6) {
                 Button {
-                    store.newSession()
+                    store.newSessionLikeSelected()
                 } label: {
                     Label("New session", systemImage: "square.and.pencil")
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,13 +127,14 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
-                .help("New session (⌘N)")
+                .help("New session (⌘N), in the project of the selected one")
                 sortMenu
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 6)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .sheet(item: $editingProject) { ProjectEditor(project: $0) }
         .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Rename") {
@@ -141,6 +149,25 @@ struct SidebarView: View {
         }
     }
 
+    private var projects: ProjectStore { ProjectStore.shared }
+
+    private func sessionRow(_ session: Session) -> some View {
+        SessionRow(session: session)
+            .tag(session.id)
+            .contextMenu {
+                Button("Rename…") { renameText = session.title; renaming = session }
+                if session.isBusy { Button("Stop") { session.stop() } }
+                if !projects.projects.isEmpty {
+                    Menu("Move to project") {
+                        Button("None") { session.move(to: nil) }
+                        ForEach(projects.sorted) { p in Button(p.name) { session.move(to: p) } }
+                    }
+                }
+                Divider()
+                Button("Delete", role: .destructive) { store.delete(session) }
+            }
+    }
+
     private var sortMenu: some View {
         Menu {
             Picker("Sort by", selection: $sortRaw) {
@@ -149,6 +176,8 @@ struct SidebarView: View {
             .pickerStyle(.inline)
             Divider()
             Toggle(sort == .title ? "Z to A" : "Oldest first", isOn: $sortReversed)
+            Divider()
+            Button("New project…") { editingProject = Project() }
         } label: {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.system(size: 12))

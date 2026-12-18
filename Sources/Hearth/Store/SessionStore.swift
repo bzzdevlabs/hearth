@@ -41,24 +41,36 @@ final class SessionStore {
     }
 
     @discardableResult
-    func newSession() -> Session {
-        // Reuse an untouched empty session instead of piling up blanks.
-        if let empty = sessions.first(where: { $0.messages.isEmpty && !$0.isBusy && $0.draft.isEmpty }) {
+    func newSession(in project: Project? = nil) -> Session {
+        // Reuse an untouched empty session (of the same project) instead of piling up blanks.
+        if let empty = sessions.first(where: { $0.messages.isEmpty && !$0.isBusy && $0.draft.isEmpty && $0.projectID == project?.id }) {
             selectedID = empty.id
             return empty
         }
         let settings = AppSettings.shared
         var d = SessionData()
-        d.model = settings.v.defaultModel
-        d.permissionMode = settings.v.defaultPermission
-        d.effort = settings.v.modelProfiles[d.model]?.defaultEffort ?? settings.v.defaultEffort
-        d.enabledGroups = settings.v.defaultGroups
+        d.model = project.map(\.model).flatMap { $0.isEmpty ? nil : $0 } ?? settings.v.defaultModel
+        d.permissionMode = project?.permissionMode ?? settings.v.defaultPermission
+        d.effort = project?.effort ?? settings.v.modelProfiles[d.model]?.defaultEffort ?? settings.v.defaultEffort
+        d.enabledGroups = project?.enabledGroups ?? settings.v.defaultGroups
         d.workingDirectory = settings.workingDirectory.path
+        d.projectID = project?.id
+        if let folder = project?.folder, !folder.isEmpty {
+            let url = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath, isDirectory: true)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            d.workingDirectory = url.path
+        }
         let s = Session(data: d)
         s.onChange = { [weak self] in self?.scheduleSave($0) }
         sessions.insert(s, at: 0)
         selectedID = s.id
         return s
+    }
+
+    /// New session in the project of the selected one, if it has any (the button and ⌘N).
+    @discardableResult
+    func newSessionLikeSelected() -> Session {
+        newSession(in: ProjectStore.shared.project(id: selected?.projectID))
     }
 
     func delete(_ session: Session) {

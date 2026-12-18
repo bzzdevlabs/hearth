@@ -12,6 +12,7 @@ import WebKit
 ///   --mode <readOnly|ask|acceptEdits|auto>
 ///   --effort <off|low|medium|high>
 ///   --workdir <path>
+///   --project <name>       start the session in this project (its folder, model and settings; the options above still win)
 ///   --show <files,browser,tasks,environment> open panes in that session (without --prompt: in the selected session)
 ///   --tab <files|browser|tasks|environment>   pane shown in front
 ///   --open-file <path>     preview this file in the Files pane
@@ -36,7 +37,7 @@ import WebKit
 ///   --ctx <tokens>         context length for this launch only (not saved)
 ///   --max-steps <n>        step limit for this launch only (not saved)
 ///   --open-tools           open the tool picker of the composer
-///   --settings-tab <general|permissions|models>
+///   --settings-tab <general|permissions|models|projects>
 ///   --report <path>        when every scripted session is idle, write a JSON report of what happened
 ///   --unload-when-done     then unload loaded models (same path as the Unload button)
 ///   --quit-when-done       then quit
@@ -79,6 +80,14 @@ enum Automation {
         let prompts = values("--prompt")
         var followUps = values("--then")
         var images: [String] = values("--attach").compactMap { ImageUtil.base64JPEG(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
+        var project: Project?
+        if let name = value("--project") {
+            guard let found = ProjectStore.shared.named(name) else {
+                FileHandle.standardError.write(Data("No project named \"\(name)\"\n".utf8))
+                exit(2)
+            }
+            project = found
+        }
         var scripted: [Session] = []
         let startedAt = Date()
         func applyPanes(_ session: Session) {
@@ -97,7 +106,7 @@ enum Automation {
         }
         var attachments = files
         for prompt in prompts {
-            let session = SessionStore.shared.newSession()
+            let session = SessionStore.shared.newSession(in: project)
             scripted.append(session)
             if let m = value("--model") { session.model = m }
             if let m = value("--mode").flatMap(PermissionMode.init(rawValue:)) { session.permissionMode = m }
@@ -199,7 +208,7 @@ enum Automation {
         let users = s.messages.filter { $0.role == .user && !$0.hidden }
         var d: [String: Any] = [
             "title": s.title, "model": s.model, "effort": s.effort.rawValue, "mode": s.permissionMode.rawValue,
-            "workingDirectory": s.workingDirectory.path,
+            "workingDirectory": s.workingDirectory.path, "project": s.project?.name ?? NSNull(),
             "userMessages": users.count, "imagesSent": users.reduce(0) { $0 + $1.images.count },
             "modelTurns": assistant.count, "toolCalls": calls.count, "toolCallsByName": byTool,
             "steps": calls.map { ["tool": $0.name, "label": $0.label ?? $0.preview ?? "", "seconds": (($0.duration ?? 0) * 10).rounded() / 10,
