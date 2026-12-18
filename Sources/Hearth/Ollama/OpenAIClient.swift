@@ -85,6 +85,9 @@ final class OpenAIClient {
         if let n = r.numPredict { body["max_tokens"] = n }
         if case .string(let level)? = r.think { body["reasoning_effort"] = level }
         if case .bool(false)? = r.think { body["reasoning_effort"] = "none" }
+        // The MLX server can end the reasoning after a number of tokens. For models that ignore the effort
+        // level (Inkling 2 reasons as long at "none" as at "high") this is the only control that works.
+        if let budget = r.thinkingBudget, budget > 0, OMLXServer.isMLX(r.model) { body["thinking_budget"] = budget }
         // The MLX server only enforces a JSON schema when built with its grammar extra; without it the
         // request is refused, so the schema is left to the prompt there.
         if let f = r.format, case .object = f, !OMLXServer.isMLX(r.model) {

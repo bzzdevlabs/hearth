@@ -256,11 +256,32 @@ private struct RunCommandTool: AgentTool {
         return "Run `\(firstLine.count > 120 ? String(firstLine.prefix(120)) + "…" : firstLine)\(multi)`"
     }
 
+    /// The file a command writes with a here-document (`cat > file <<EOF`, `cat <<EOF > file`, `tee file <<EOF`), if any.
+    static func heredocTarget(_ command: String) -> String? {
+        let patterns = [#"\b(?:cat|tee)\b[^\n<]*?>>?\s*([^\s<>|;&]+)[^\n]*<<"#,
+                        #"\bcat\s*<<-?\s*['"]?\w+['"]?\s*>>?\s*([^\s<>|;&]+)"#,
+                        #"\btee\s+(?:-a\s+)?([^\s<>|;&]+)[^\n]*<<"#]
+        for pattern in patterns {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: command, range: NSRange(command.startIndex..., in: command)),
+                  let r = Range(m.range(at: 1), in: command) else { continue }
+            let target = String(command[r]).trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+            if target.hasPrefix("/dev/") || target.isEmpty { continue }
+            return target
+        }
+        return nil
+    }
+
     func run(_ args: JSONValue, _ ctx: ToolContext) async throws -> ToolOutput {
         guard let command = args.string("command")?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else {
             throw ToolError("Missing required argument `command` (the shell command to run, e.g. \"ls -la\").")
         }
         let timeout = min(max(1, args.int("timeout_seconds") ?? args.int("timeout") ?? 120), 600)
+        if command.count > 300, let target = Self.heredocTarget(command) {
+            // Small models like to type whole files through the shell. It costs several times the output of an
+            // edit, and the app can neither show nor check the change.
+            throw ToolError("Writing a file through the shell is not accepted here: it costs far more output than the file tools. To create `\(target)` call write_file. To change part of an existing file call edit_file with only the lines that change (old_text and new_text).")
+        }
 
         var env = ProcessInfo.processInfo.environment
         let extra = ["/opt/homebrew/bin", "/usr/local/bin"]

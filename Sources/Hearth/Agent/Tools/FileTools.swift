@@ -249,7 +249,7 @@ private struct WriteFileTool: AgentTool {
 
 private struct EditFileTool: AgentTool {
     let name = "edit_file"
-    let summary = "Replace exact text in an existing file. old_text must match the file exactly (including indentation) and be unique, unless replace_all is true."
+    let summary = "Change part of an existing file: replace old_text (a few lines copied from the file, enough to be unique) with new_text. The way to fix or modify code: send only the lines that change, never the whole file."
     let risk = ToolRisk.write
     let group = ToolGroup.files
     var parameters: JSONValue {
@@ -267,6 +267,26 @@ private struct EditFileTool: AgentTool {
         let old = lineCount(textArg(args, "old_text") ?? "")
         let new = lineCount(textArg(args, "new_text") ?? "")
         return "Edit \(pathArg(args) ?? "?") (\(old) → \(new) lines)"
+    }
+
+    /// The one run of lines in `content` equal to the lines of `old` once leading and trailing whitespace is
+    /// ignored (blank lines at the ends of `old` dropped); nil when there is none or more than one.
+    static func looseMatch(_ old: String, in content: String) -> Range<Int>? {
+        func norm(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces) }
+        var want = old.components(separatedBy: "\n").map(norm)
+        while let f = want.first, f.isEmpty { want.removeFirst() }
+        while let l = want.last, l.isEmpty { want.removeLast() }
+        guard !want.isEmpty, want.contains(where: { $0.count > 3 }) else { return nil }
+        let have = content.components(separatedBy: "\n").map(norm)
+        guard have.count >= want.count else { return nil }
+        var found: Range<Int>?
+        for i in 0...(have.count - want.count) where have[i] == want[0] {
+            if Array(have[i..<(i + want.count)]) == want {
+                if found != nil { return nil }
+                found = i..<(i + want.count)
+            }
+        }
+        return found
     }
 
     private func occurrences(of needle: String, in hay: String) -> [Range<String.Index>] {
@@ -311,6 +331,24 @@ private struct EditFileTool: AgentTool {
             if !m2.isEmpty { matches = m2; old = crlfOld; new = new.replacingOccurrences(of: "\n", with: "\r\n") }
         }
 
+        if matches.isEmpty, !replaceAll, let loose = Self.looseMatch(old, in: content) {
+            // Same lines, different indentation or trailing spaces: small models rarely copy whitespace exactly,
+            // and an edit that fails pushes them to rewrite the whole file. Apply it, keeping the file's indentation.
+            let lines = content.components(separatedBy: "\n")
+            let fileIndent = String(lines[loose.lowerBound].prefix { $0 == " " || $0 == "\t" })
+            let oldFirst = old.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+            let oldIndent = String(oldFirst.prefix { $0 == " " || $0 == "\t" })
+            let replacement = new.components(separatedBy: "\n").map { line -> String in
+                if line.trimmingCharacters(in: .whitespaces).isEmpty { return line }
+                return oldIndent != fileIndent && line.hasPrefix(oldIndent) ? fileIndent + line.dropFirst(oldIndent.count) : line
+            }
+            var out = Array(lines[..<loose.lowerBound]) + replacement + Array(lines[loose.upperBound...])
+            if new.isEmpty { out = Array(lines[..<loose.lowerBound]) + Array(lines[loose.upperBound...]) }
+            do { try Data(out.joined(separator: "\n").utf8).write(to: url, options: .atomic) } catch {
+                throw ToolError("Could not write \(raw): \(error.localizedDescription)")
+            }
+            return ToolOutput("Edited \(displayPath(url, ctx)): replaced lines \(loose.lowerBound + 1)-\(loose.upperBound) (matched ignoring indentation and trailing spaces).")
+        }
         if matches.isEmpty {
             var msg = "old_text was not found in \(raw). It must match the file exactly, including whitespace, indentation and line breaks."
             let firstLine = old.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?

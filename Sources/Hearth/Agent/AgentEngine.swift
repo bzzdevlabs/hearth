@@ -15,7 +15,20 @@ enum Engine {
     @MainActor
     /// A turn that only reasons for this many characters (about 7,000 tokens, two to three minutes on a laptop) is
     /// cut: some models, Qwen4 at higher effort among them, can reason without end and never act.
-    static let thinkingLimit = Int(ProcessInfo.processInfo.environment["HEARTH_THINKING_LIMIT"] ?? "") ?? 28_000
+    static let thinkingLimit = Int(ProcessInfo.processInfo.environment["HEARTH_THINKING_LIMIT"] ?? "") ?? 48_000
+
+    /// Tokens of reasoning allowed per request at each effort level, enforced by the MLX server: when they are
+    /// spent the model has to act. Measured with Inkling 2 Mini on an M1 Pro (22 tokens a second): without a
+    /// budget it planned for six minutes and more before writing anything, whatever the level.
+    static func thinkingBudget(_ effort: Effort) -> Int {
+        if let forced = Int(ProcessInfo.processInfo.environment["HEARTH_THINKING_BUDGET"] ?? "") { return forced }
+        switch effort {
+        case .off: return 64
+        case .low: return 500
+        case .medium: return 2_000
+        case .high: return 8_000
+        }
+    }
 
     static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onTool: ((_ name: String, _ chars: Int, _ path: String?) -> Void)? = nil,
                        onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
@@ -141,6 +154,9 @@ enum Engine {
         - If a tool returns an error, read it, fix the arguments or try another way. Do not repeat the same failing call.
         - A simple question that needs no tools gets a direct answer.
         """
+        if names.contains("edit_file") {
+            p += "\n- Change an existing file with edit_file, sending only the lines that change; create a file with write_file. Never write or rewrite a file through run_command (cat with a heredoc, sed, a script): it costs many times more output and the result cannot be checked."
+        }
         if names.contains(InternalTools.updateTasks) {
             p += "\n- For work with 3 or more steps, first call update_tasks with your plan, then keep it current: one task in_progress, mark each completed when done."
         }
@@ -163,6 +179,26 @@ enum Engine {
         }
         p += Playbooks.promptSection(canRead: names.contains("read_playbook"))
         return p
+    }
+
+    /// Source files under a folder changed since a moment (build output and dependency folders are skipped).
+    static func filesModified(since: Date, in dir: URL) -> [String] {
+        let skip: Set<String> = [".git", "node_modules", "target", "build", ".build", "dist", "__pycache__", ".venv", "vendor", "DerivedData"]
+        let fm = FileManager.default
+        guard let walker = fm.enumerator(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        var out: [String] = []
+        var seen = 0
+        for case let url as URL in walker {
+            seen += 1
+            if seen > 4000 || out.count >= 50 { break }
+            let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            if v?.isDirectory == true {
+                if skip.contains(url.lastPathComponent) || walker.level > 5 { walker.skipDescendants() }
+                continue
+            }
+            if let m = v?.contentModificationDate, m >= since.addingTimeInterval(-1) { out.append(url.standardizedFileURL.path) }
+        }
+        return out
     }
 
     /// A title made from the first words of a request, without a model.
@@ -272,6 +308,7 @@ extension Session {
 
                 var req = ChatRequest(model: model, messages: wireContext(system: system, vision: vision), tools: tools, think: think, numCtx: numCtx)
                 req.temperature = tools.isEmpty ? nil : 0.6
+                req.thinkingBudget = Engine.thinkingBudget(effort)
                 let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit, onTool: { [weak self] name, chars, path in
                     guard let self else { return }
                     // The model is writing a tool call: say which, so a long file does not look like a stall.
@@ -379,6 +416,7 @@ extension Session {
                     }
                 }
 
+                let turnStart = Date()
                 let toolMessages = await executeCalls(tools: tools, vision: vision)
                 let called = Set((live?.toolCalls ?? []).map(\.name))
                 for c in live?.toolCalls ?? [] where c.status == .done && (c.name == "write_file" || c.name == "edit_file") {
@@ -394,7 +432,10 @@ extension Session {
                 // experiment after another on a bug they have not reasoned about. After six turns of commands
                 // with no file written, ask for the reasoning, at most twice in a run (a model that verifies
                 // its finished work also runs commands in a row; the note costs it one turn).
-                if called.contains("write_file") || called.contains("edit_file") { probing = 0 }
+                // A command can change files too (a formatter, a generator, a model that edits with sed).
+                let byCommand = called.contains("run_command") ? Engine.filesModified(since: turnStart, in: workingDirectory) : []
+                changed.formUnion(byCommand)
+                if called.contains("write_file") || called.contains("edit_file") || !byCommand.isEmpty { probing = 0 }
                 else if called.contains("run_command") { probing += 1 }
                 if probing >= 6, probingNotes < 2 {
                     probing = 0
@@ -726,6 +767,7 @@ extension Session {
                 run.activity = "Thinking…"
                 var req = ChatRequest(model: subModel, messages: msgs, tools: subTools, think: think, numCtx: numCtx)
                 req.temperature = 0.6
+                req.thinkingBudget = Engine.thinkingBudget(effort)
                 let done = try await Engine.stream(req) { content, _, tokens in
                     run.tokens += tokens
                     if !content.isEmpty { run.activity = "Writing…" }

@@ -81,12 +81,13 @@ enum Playbooks {
         if let language { out.append(language) }
 
         var kinds: [String] = []
-        if mentions(["bug", "fix", "fail", "error", "crash", "broken", "debug", "wrong", "does not work", "doesn't work"]) { kinds.append("debugging") }
-        if mentions(["architecture", "architect", "design doc", "system design", "design a", "design the", "trade-off", "tradeoff"]) { kinds.append("design") }
-        if mentions(["brainstorm", "ideas", "options for", "ways to"]) { kinds.append("brainstorm") }
-        if mentions(["presentation", "slides", "slide deck", "deck", "powerpoint", "pptx", "keynote"]) { kinds.append("presentation") }
-        if mentions(["csv", "dataset", "data analysis", "analyse", "analyze", "log file", "logs", "statistics", "chart", "plot"]) { kinds.append("data") }
-        if mentions(["report", "document", "write up", "write-up", "specification", "summary of", "summarise", "summarize", "memo", "email"]) { kinds.append("writing") }
+        if mentions([" bug", "bugs", " fix ", "fix the", "failing", "fails", "crash", "broken", "debug", "does not work", "doesn't work", "not working"]) { kinds.append("debugging") }
+        if mentions(["architecture", "architect", "design doc", "system design", "design a ", "design the ", "trade-off", "tradeoff"]) { kinds.append("design") }
+        if mentions(["brainstorm", "ideas for", "give me ideas", "options for", "ways to "]) { kinds.append("brainstorm") }
+        if mentions(["presentation", "slides", "slide deck", " deck", "powerpoint", "pptx", "keynote"]) { kinds.append("presentation") }
+        if mentions([".csv", " csv", "dataset", "data analysis", "analyse the", "analyze the", "log file", "statistics", "chart", " plot"]) { kinds.append("data") }
+        // Writing help only when no code is involved: a coding request also says "specification" and "summary".
+        if language == nil, mentions(["report", "write up", "write-up", "memo", "email", "letter", "documentation", "summarise", "summarize", "draft a", "draft the"]) { kinds.append("writing") }
         out += kinds.prefix(2)
         let known = Set(all().map(\.name))
         return out.filter { known.contains($0) }

@@ -66,6 +66,8 @@ struct ChatRequest {
     var numCtx: Int = 16384
     var temperature: Double?
     var numPredict: Int?
+    /// Most tokens the model may spend reasoning in this request before it has to act (MLX server only).
+    var thinkingBudget: Int?
     /// "json" or a JSON schema object for structured output.
     var format: JSONValue?
     var keepAlive: String = ChatRequest.defaultKeepAlive
