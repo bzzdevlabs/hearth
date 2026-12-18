@@ -275,7 +275,7 @@ private struct SessionRow: View {
         case .running: return session.statusText.isEmpty ? "Working…" : session.statusText
         case .waitingApproval: return "Needs your approval"
         case .idle:
-            if session.messages.isEmpty { return session.model.isEmpty ? "No model" : session.model }
+            if session.messages.isEmpty { return session.model.isEmpty ? "No model" : ModelNames.display(session.model) }
             return session.updatedAt.formatted(.relative(presentation: .named))
         }
     }

@@ -70,9 +70,9 @@ struct ProjectEditor: View {
                     Picker("Model", selection: $draft.model) {
                         Text("App default").tag("")
                         if !draft.model.isEmpty, !models.installed.contains(where: { $0.name == draft.model }) {
-                            Text("\(draft.model) (not installed)").tag(draft.model)
+                            Text("\(ModelNames.display(draft.model)) (not installed)").tag(draft.model)
                         }
-                        ForEach(models.installed) { Text($0.name).tag($0.name) }
+                        ForEach(models.installed) { Text(ModelNames.display($0.name)).tag($0.name) }
                     }
                     Picker("Reasoning", selection: $draft.effort) {
                         Text("App default").tag(Effort?.none)

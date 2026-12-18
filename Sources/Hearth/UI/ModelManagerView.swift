@@ -153,6 +153,8 @@ struct ModelManagerView: View {
     @State private var pendingTrust: String?
     @State private var customTag = ""
     @State private var refreshing = false
+    @State private var renaming: String?
+    @State private var aliasDraft = ""
 
     private var store: ModelStore { .shared }
 
@@ -183,8 +185,16 @@ struct ModelManagerView: View {
                 updateDisk()
             }
         }
+        .alert("Rename model", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $aliasDraft)
+            Button("Rename") { if let tag = renaming { setAlias(aliasDraft, for: tag) }; renaming = nil }
+            Button("Use default name") { if let tag = renaming { setAlias("", for: tag) }; renaming = nil }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        } message: {
+            Text("Only the name shown in Hearth changes. The model itself and its id stay as they are.")
+        }
         .confirmationDialog(
-            "Delete \(pendingDelete ?? "")?",
+            "Delete \(pendingDelete.map { ModelNames.display($0) } ?? "")?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             titleVisibility: .visible
         ) {
@@ -348,6 +358,12 @@ struct ModelManagerView: View {
         }
     }
 
+    /// An empty or blank name clears the alias.
+    private func setAlias(_ alias: String, for tag: String) {
+        let trimmed = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        AppSettings.shared.v.modelAliases[tag] = trimmed.isEmpty ? nil : trimmed
+    }
+
     private func installedRow(_ m: OllamaModel) -> some View {
         let d = store.detailsByName[m.name]
         let loaded = store.running.first { $0.name == m.name }
@@ -357,7 +373,7 @@ struct ModelManagerView: View {
         return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(OpenAIClient.modelID(m.name)).font(.body.weight(.semibold)).textSelection(.enabled)
+                    Text(ModelNames.display(m.name)).font(.body.weight(.semibold)).textSelection(.enabled).help(m.name)
                     if OMLXServer.isMLX(m.name) {
                         Text("MLX").font(.caption2.weight(.semibold))
                             .padding(.horizontal, 5).padding(.vertical, 1)
@@ -367,6 +383,8 @@ struct ModelManagerView: View {
                         Badge(text: "Loaded · \(Fmt.bytes(loaded.size))", symbol: "memorychip", tint: .green)
                     }
                 }
+                // The raw id stays visible here: it is what a command line, a script or another tool calls the model.
+                Text(OpenAIClient.modelID(m.name)).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                 HStack(spacing: 6) {
                     Text([Fmt.bytes(m.size), params, quant, ctx.map(Fmt.context)]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
@@ -389,6 +407,12 @@ struct ModelManagerView: View {
                 Button("Delete", role: .destructive) { pendingDelete = m.name }
             }
             .controlSize(.small)
+        }
+        .contextMenu {
+            Button("Rename…") { aliasDraft = AppSettings.shared.v.modelAliases[m.name] ?? ModelNames.derived(m.name); renaming = m.name }
+            if AppSettings.shared.v.modelAliases[m.name] != nil {
+                Button("Use default name") { setAlias("", for: m.name) }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

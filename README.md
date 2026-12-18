@@ -28,7 +28,8 @@ in Settings.
   network, browser). The approval prompt always shows the real command, never only its description.
 - **Models**: a catalog with measured figures, download with progress (Ollama library, or
   Hugging Face for MLX models), delete, unload, a memory indicator that reports what is left for
-  other apps, and per-model context and effort defaults. The default model and the helper model
+  other apps, and per-model context and effort defaults. Models get readable names ("Inkling 2 Mini · 3-bit")
+  that you can rename; the raw id stays in the details and in tooltips. The default model and the helper model
   can stay loaded together so neither is reloaded in the middle of a task.
 - **MLX models tuned for the machine**: Hearth sets the server options that were measured fastest for a model
   (for Qwen4: its 13 GB lookup table left on disk, two drafted tokens per step), asks before a model may run the

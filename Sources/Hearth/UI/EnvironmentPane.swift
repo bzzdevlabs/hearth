@@ -197,14 +197,16 @@ struct EnvironmentPane: View {
         if details?.supportsThinking ?? false { abilities.append("reasoning") }
         if details?.supportsVision ?? false { abilities.append("vision") }
         return section("Model") {
-            row("Model", session.model.isEmpty ? "None chosen" : OpenAIClient.modelID(session.model), mono: true)
+            row("Model", session.model.isEmpty ? "None chosen" : ModelNames.display(session.model), mono: false)
+                .help(session.model)
             row("Runs on", server)
             if !abilities.isEmpty { row("Can use", abilities.joined(separator: ", ")) }
             row("Reasoning", (details?.supportsThinking ?? false) ? session.effort.label : "Not supported by this model")
             row("Permissions", effective.label + (effective != session.permissionMode ? " (limited for this model)" : ""))
             Text(effective.detail).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             if let helper = Digester.helperModel(sessionModel: session.model) {
-                row("Helper", OpenAIClient.modelID(helper), mono: true)
+                row("Helper", ModelNames.display(helper), mono: false)
+                    .help(helper)
             }
             if !session.allowedTools.isEmpty {
                 HStack(spacing: 8) {

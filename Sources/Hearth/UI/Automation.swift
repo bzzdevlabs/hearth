@@ -27,6 +27,7 @@ import WebKit
 ///   --expand-steps         show the transcript's step groups expanded
 ///   --scroll-up-after <s>  scroll the transcript to its top s seconds after it appears
 ///   --approve-after <s>    answer permission prompts with “Allow once” after s seconds
+///   --model-name <tag>     print the name Hearth shows for this model (with your renames) and exit, before any window opens
 ///   --open-models          open the Models window
 ///   --open-settings        open the Settings window
 ///   --pull <tag>           start a model download (same path as the Download button)
@@ -50,6 +51,14 @@ enum Automation {
         let a = CommandLine.arguments
         guard let i = a.firstIndex(of: key), i + 1 < a.count else { return nil }
         return a[i + 1]
+    }
+
+    /// Handles --model-name. Called once at launch; exits the process when the option is present.
+    static func printModelNameAndExit() {
+        guard let tag = value("--model-name") else { return }
+        print(ModelNames.display(tag))
+        fflush(stdout)
+        exit(0)
     }
 
     static func flag(_ key: String) -> Bool { CommandLine.arguments.contains(key) }

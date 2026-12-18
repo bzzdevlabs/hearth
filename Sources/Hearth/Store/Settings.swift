@@ -48,6 +48,8 @@ struct SettingsData: Codable, Equatable {
     var verifyBeforeFinish = true
     /// Let the model save lasting facts (global or per project) and list them in its prompt.
     var memoryEnabled = true
+    /// Names the user gave models, by tag. Display only: the tag is what is stored and sent.
+    var modelAliases: [String: String] = [:]
 
     init() {}
 
@@ -78,6 +80,7 @@ struct SettingsData: Codable, Equatable {
         offline = try c.decodeIfPresent(Bool.self, forKey: .offline) ?? d.offline
         verifyBeforeFinish = try c.decodeIfPresent(Bool.self, forKey: .verifyBeforeFinish) ?? d.verifyBeforeFinish
         memoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryEnabled) ?? d.memoryEnabled
+        modelAliases = try c.decodeIfPresent([String: String].self, forKey: .modelAliases) ?? d.modelAliases
     }
 }
 

@@ -124,12 +124,12 @@ struct ComposerView: View {
         .help("Add files or folders to the message. Images go to models that can see; other files are handed over as paths the agent can read.")
     }
 
-    /// "inkling-2-mini:26b-a5b-nvfp4" -> "inkling-2-mini" when space is short.
+    /// "Inkling 2 Mini · 3-bit" -> "Inkling 2 Mini" when space is short.
     private func modelLabel(compact: Bool) -> String {
         if session.model.isEmpty { return "Choose model" }
-        if OpenAIClient.isRemote(session.model) { return OpenAIClient.modelID(session.model) }
-        guard compact, let base = session.model.split(separator: ":").first else { return session.model }
-        return String(base)
+        let name = ModelNames.display(session.model)
+        guard compact, let base = name.components(separatedBy: " · ").first, !base.isEmpty else { return name }
+        return base
     }
 
     private func modelMenu(compact: Bool) -> some View {
@@ -146,9 +146,10 @@ struct ComposerView: View {
                     let d = models.detailsByName[m.name]
                     let badges = [(d?.supportsTools ?? false) ? "tools" : nil, (d?.supportsThinking ?? false) ? "reasoning" : nil,
                                   (d?.supportsVision ?? false) ? "vision" : nil].compactMap { $0 }.joined(separator: ", ")
+                    let shown = ModelNames.display(m.name)
                     Text(OpenAIClient.isRemote(m.name) && !OMLXServer.isMLX(m.name)
-                         ? "\(OpenAIClient.modelID(m.name))   other server"
-                         : "\(OpenAIClient.modelID(m.name))   \(m.size.gigabytes)\(OMLXServer.isMLX(m.name) ? " · MLX" : "")\(badges.isEmpty ? "" : " · " + badges)")
+                         ? "\(shown)   other server"
+                         : "\(shown)   \(m.size.gigabytes)\(OMLXServer.isMLX(m.name) ? " · MLX" : "")\(badges.isEmpty ? "" : " · " + badges)")
                     if m.name == session.model { Image(systemName: "checkmark") }
                 }
             }
@@ -160,7 +161,7 @@ struct ComposerView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(session.model.isEmpty ? "Model for this session" : "Model: \(session.model)")
+        .help(session.model.isEmpty ? "Model for this session" : "Model: \(ModelNames.display(session.model)) (\(session.model))")
     }
 
     private func effortMenu(compact: Bool) -> some View {
