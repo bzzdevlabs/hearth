@@ -278,6 +278,7 @@ extension Session {
             }
         }
         let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline)
+        if OMLXServer.isMLX(model) { await OMLXServer.shared.makeRoom(for: OpenAIClient.modelID(model)) }
         var steps = 0
         var nudged = false
         var repeats: [String: Int] = [:]

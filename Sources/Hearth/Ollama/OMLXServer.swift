@@ -174,6 +174,25 @@ final class OMLXServer {
         return k.values.contains { ($0 as? [String: Any])?["available"] as? Bool == true }
     }
 
+    /// Two large models do not fit side by side: the server refuses the second one rather than evict the first.
+    /// Before a model that is not loaded is used, unload the others (pinned ones included) when the pair would
+    /// take more than 60% of this Mac's memory (a small helper model next to a large one stays).
+    func makeRoom(for id: String) async {
+        guard var all = try? await models() else { return }
+        // A pinned model is loaded as the server starts: let that finish, or it lands after this check.
+        var waited = 0
+        while waited < 90, all.contains(where: { $0.loading && $0.id != id }) {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            waited += 1
+            all = (try? await models()) ?? all
+        }
+        guard let wanted = all.first(where: { $0.id == id }), !wanted.loaded, !wanted.loading else { return }
+        let others = all.filter { $0.loaded && $0.id != id }
+        let held = others.reduce(Int64(0)) { $0 + max($1.loadedBytes, $1.estimatedBytes) }
+        guard !others.isEmpty, held + wanted.estimatedBytes > Int64(Double(ProcessInfo.processInfo.physicalMemory) * 0.6) else { return }
+        for m in others { try? await unload(m.id) }
+    }
+
     func load(_ id: String) async throws { try await json(request("/admin/api/models/\(Self.path(id))/load", method: "POST")) }
     func unload(_ id: String) async throws { try await json(request("/admin/api/models/\(Self.path(id))/unload", method: "POST", timeout: 60)) }
 
