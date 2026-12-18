@@ -35,6 +35,11 @@ in Settings.
   that fit the folder and the request; the model can read the others.
 - **Checks the work before finishing**: when the model says it is done after changing files, Hearth runs the
   folder's build and tests (Go, Rust, TypeScript, Python, make) and hands back any failure, twice at most.
+- **Reasoning under control**: each effort level is a budget of reasoning tokens enforced by the MLX server
+  (off 64, low 500, medium 2,000, high 8,000). Some local models ignore the level itself: Inkling 2 Mini planned
+  for six minutes before writing at "low" and at "none" alike; with a budget it acts.
+- **Always shows what is happening**: reading the conversation, reasoning, writing, or writing the next step,
+  with the elapsed time and an estimate of tokens and speed.
 - **Guards for small models**: a turn that only reasons without end is cut and asked to act; after several
   turns of commands with no file changed the model is asked to stop probing and name the cause.
 - **Context management**: old tool results are trimmed and the conversation is summarised before

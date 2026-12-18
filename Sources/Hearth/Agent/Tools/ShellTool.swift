@@ -277,11 +277,11 @@ private struct RunCommandTool: AgentTool {
             throw ToolError("Missing required argument `command` (the shell command to run, e.g. \"ls -la\").")
         }
         let timeout = min(max(1, args.int("timeout_seconds") ?? args.int("timeout") ?? 120), 600)
-        if command.count > 300, let target = Self.heredocTarget(command) {
-            // Small models like to type whole files through the shell. It costs several times the output of an
-            // edit, and the app can neither show nor check the change.
-            throw ToolError("Writing a file through the shell is not accepted here: it costs far more output than the file tools. To create `\(target)` call write_file. To change part of an existing file call edit_file with only the lines that change (old_text and new_text).")
-        }
+        // Small models like to type whole files through the shell. The output is already spent by the time the
+        // command arrives, so it runs; the result carries the advice for the next change.
+        let advice = command.count > 300 && Self.heredocTarget(command) != nil
+            ? "\n\nNote from the app: that wrote a file through the shell. From now on create files with write_file, and change part of a file with edit_file, sending only the lines that change: it costs far less output."
+            : ""
 
         var env = ProcessInfo.processInfo.environment
         let extra = ["/opt/homebrew/bin", "/usr/local/bin"]
@@ -311,6 +311,6 @@ private struct RunCommandTool: AgentTool {
         let text = body.isEmpty ? "\(header)\n(no output)" : "\(header)\noutput:\n\(body.clipped(16_000, note: "output truncated"))"
         // A failed command is still a readable result for the model, but the UI should not show a green check.
         let succeeded = !outcome.timedOut && !outcome.cancelled && !outcome.outputLimit && st == 0
-        return ToolOutput(text, isError: !succeeded)
+        return ToolOutput(text + advice, isError: !succeeded)
     }
 }
