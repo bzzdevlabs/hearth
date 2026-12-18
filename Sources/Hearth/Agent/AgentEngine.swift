@@ -152,6 +152,17 @@ enum Engine {
         return p
     }
 
+    /// A title made from the first words of a request, without a model.
+    static func quickTitle(from text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t#*`>-_\"'“”")) }.first { !$0.isEmpty } ?? ""
+        let words = line.split(separator: " ")
+        var title = words.prefix(7).joined(separator: " ")
+        if words.count > 7 { title += "…" }
+        title = title.trimmingCharacters(in: CharacterSet(charactersIn: " .,:;"))
+        if let first = title.first { title = first.uppercased() + title.dropFirst() }
+        return String(title.prefix(60))
+    }
+
     static func today() -> String {
         let f = DateFormatter()
         f.dateFormat = "EEEE d MMMM yyyy"
@@ -480,7 +491,16 @@ extension Session {
         Task { [weak self] in
             let store = ModelStore.shared
             let utility = settings.v.utilityModel
-            let useModel = (!utility.isEmpty && store.isInstalled(utility)) ? utility : sessionModel
+            guard !utility.isEmpty, store.isInstalled(utility) else {
+                // No helper model: asking the session's own model would run next to its first turn on the same
+                // GPU (twelve seconds on a laptop, and a reasoning model spends the 60 tokens thinking). The
+                // first words of the request make a good enough title.
+                guard let self, self.titleIsAuto else { return }
+                let quick = Engine.quickTitle(from: text)
+                if !quick.isEmpty { self.title = quick; self.touch() }
+                return
+            }
+            let useModel = utility
             let details = await store.details(for: useModel)
             var req = ChatRequest(
                 model: useModel,
