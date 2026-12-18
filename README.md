@@ -138,6 +138,17 @@ chmod -R go+rX,go-w /Users/Shared/Hearth
 From then on every account's Hearth serves that folder. The account that owns it downloads and removes models; the
 others use them.
 
+A new account starts from `/Users/Shared/Hearth/defaults.json` when that file exists: the same format as an
+account's own `settings.json`, with only the values every account should begin with, for example:
+
+```json
+{ "offline": true, "mlxMemoryGuard": "aggressive", "defaultModel": "mlx://Inkling-2-Mini-oQ3e-mtp" }
+```
+
+It is read once, on the account's first launch; the server key, tool rules and working folder are never taken from it.
+Each account runs its own model server, one at a time: with Hearth open in two accounts, the second one says so and
+asks to quit the first.
+
 ### Plugins and marketplaces
 
 Hearth reads the marketplaces and plugins made for Claude Code. They are added from the command line and shown in

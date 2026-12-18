@@ -120,8 +120,22 @@ final class AppSettings {
 
     private static var fileURL: URL { supportDirectory.appendingPathComponent("settings.json") }
 
+    /// Settings a new account on this Mac starts from, written by whoever set the machine up (for example
+    /// offline mode on). Read once, when the account has no settings of its own yet.
+    static let sharedDefaultsURL = URL(fileURLWithPath: "/Users/Shared/Hearth/defaults.json")
+
     private init() {
         if let data = try? Data(contentsOf: Self.fileURL), let s = try? JSONDecoder().decode(SettingsData.self, from: data) {
+            v = s
+        } else if Automation.value("--data-dir") == nil, let data = try? Data(contentsOf: Self.sharedDefaultsURL),
+                  var s = try? JSONDecoder().decode(SettingsData.self, from: data) {
+            // What belongs to one person does not carry over: the server key, consent to run a model's code,
+            // tool rules such as "always allow", and a working folder inside someone else's home.
+            let own = SettingsData()
+            s.mlxKey = own.mlxKey
+            s.mlxTrustedCode = own.mlxTrustedCode
+            s.toolRules = own.toolRules
+            s.defaultWorkingDirectory = own.defaultWorkingDirectory
             v = s
         } else {
             v = SettingsData()

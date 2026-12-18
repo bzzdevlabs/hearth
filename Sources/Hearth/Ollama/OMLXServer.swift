@@ -101,9 +101,23 @@ final class OMLXServer {
 
     private func reachable() async -> Bool { (try? await models()) != nil }
 
+    static let heldByAnotherAccount = "Another account on this Mac has Hearth open, and its model server holds the models in memory. Quit Hearth in that account, then try again."
+
+    /// True when some server answers on the port, whatever it thinks of our key.
+    private func portAnswers() async -> Bool {
+        var r = URLRequest(url: URL(string: Self.baseURL + "/v1/models")!)
+        r.timeoutInterval = 2
+        return ((try? await session.data(for: r))?.1 as? HTTPURLResponse) != nil
+    }
+
     func ensureRunning() async -> State {
         if await reachable() { return .running }
         guard let bin = Self.findBinary() else { return .missing }
+        // A server that answers but refuses our key belongs to another account that has Hearth open: a second
+        // one cannot take the port, and would not find the memory for its models either.
+        if await portAnswers() {
+            return .failed(Self.heldByAnotherAccount)
+        }
         if let p = process, p.isRunning { p.terminate() }
         try? FileManager.default.createDirectory(at: Self.dataDirectory, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: Self.modelDirectory, withIntermediateDirectories: true)

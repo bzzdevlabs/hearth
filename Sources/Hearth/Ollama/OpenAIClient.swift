@@ -144,6 +144,11 @@ final class OpenAIClient {
                         if firstToken == nil, !chunk.content.isEmpty || !chunk.thinking.isEmpty || !calls.isEmpty { firstToken = Date() }
                         if !chunk.content.isEmpty || !chunk.thinking.isEmpty || chunk.toolName != nil { continuation.yield(chunk) }
                     }
+                    if status == 401 || status == 403, OMLXServer.isMLX(r.model) {
+                        // Hearth gives its own server its own key, so a refusal means the server on that port
+                        // is someone else's: another account on this Mac has Hearth open.
+                        throw OllamaError(message: OMLXServer.heldByAnotherAccount)
+                    }
                     if status >= 400 {
                         let obj = (try? JSONSerialization.jsonObject(with: Data(errorBody.utf8))) as? [String: Any]
                         let message = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["detail"] as? String)
