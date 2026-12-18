@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// What Hearth shows for an MCP server of a plugin. Nothing runs them yet; the change that adds the MCP client
-/// should return the real state here (starting, running, failed…) for each server.
+/// What Hearth shows for an MCP server of a plugin: not started, running with its tools, failed and why.
 enum PluginMCPStatus {
-    static func text(for server: PluginMCPServer) -> String { "Not run yet" }
+    @MainActor
+    static func text(for server: PluginMCPServer) -> String { MCPManager.shared.status(for: server) }
 }
 
 /// Settings tab listing the marketplaces and plugins added from the command line. Read-only.
@@ -96,17 +96,19 @@ struct PluginSettings: View {
     private func mcp(_ servers: [PluginMCPServer]) -> some View {
         if !servers.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
-                Text("MCP SERVERS · listed, not run yet").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text("MCP SERVERS · started by the first session that runs").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(servers, id: \.name) { s in
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text(s.name).font(.callout.weight(.medium))
-                            Spacer()
-                            Text(PluginMCPStatus.text(for: s)).font(.caption).foregroundStyle(.secondary)
-                        }
+                    let tools = MCPManager.shared.toolNames(for: s)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.name).font(.callout.weight(.medium))
+                        Text(PluginMCPStatus.text(for: s)).font(.caption).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                         Text(s.commandLine).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+                        if !tools.isEmpty {
+                            Text("Tools: " + tools.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+                        }
                     }
                 }
+                if let note = MCPManager.shared.overLimitNote { Text(note).font(.caption).foregroundStyle(.orange) }
             }
         }
     }

@@ -276,6 +276,10 @@ extension Session {
         let details = await ModelStore.shared.details(for: model)
         let numCtx = settings.numCtx(for: model, details: details)
         contextLimit = numCtx
+        if details?.supportsTools ?? true, PluginStore.shared.enabledMCPServers.contains(where: { $0.kind == .stdio }) {
+            statusText = "Starting MCP servers…"
+            await MCPManager.shared.prepare(sessionID: id)
+        }
         let tools = (details?.supportsTools ?? true) ? ToolRegistry.tools(for: self) : []
         let think = Engine.thinkValue(effort, details)
         let vision = details?.supportsVision ?? false
@@ -358,8 +362,9 @@ extension Session {
                 }
                 msg.toolCalls = done.calls.map { call in
                     var c = call
-                    c.preview = ToolRegistry.find(c.name)?.preview(c.arguments) ?? c.name
-                    c.label = ToolRegistry.find(c.name)?.label(c.arguments)
+                    let tool = tools.first { $0.name == c.name } ?? ToolRegistry.find(c.name)
+                    c.preview = tool?.preview(c.arguments) ?? c.name
+                    c.label = tool?.label(c.arguments)
                     return c
                 }
                 if done.doneReason == "thinking_limit" {

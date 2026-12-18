@@ -118,9 +118,11 @@ enum ToolRegistry {
         let offline = AppSettings.shared.v.offline
         let memory = AppSettings.shared.v.memoryEnabled
         let skills = PluginStore.shared.hasSkills
-        return all.filter {
+        let builtIn = all.filter {
             session.enabledGroups.contains($0.group) && !session.disabledTools.contains($0.name)
                 && !(offline && $0.group == .web) && !(!memory && MemoryTools.names.contains($0.name)) && !(!skills && PluginTools.names.contains($0.name))
         }
+        // Tools of running MCP servers: offered while their plugin is enabled, whatever the stored groups say.
+        return builtIn + MCPManager.shared.agentTools(disabled: session.disabledTools)
     }
 }

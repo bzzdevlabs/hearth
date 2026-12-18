@@ -75,6 +75,8 @@ final class PluginStore {
         installed = (file?.plugins.values).map { Array($0) }?.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending } ?? []
         parsed = [:]
         version += 1
+        // A plugin disabled or uninstalled from the command line meanwhile: its MCP servers stop now.
+        MCPManager.shared.keepOnly(enabledMCPServers)
     }
 
     func save() throws {
@@ -85,6 +87,7 @@ final class PluginStore {
         try enc.encode(InstalledFile(plugins: Dictionary(uniqueKeysWithValues: installed.map { ($0.id, $0) }))).write(to: Self.installedFile, options: .atomic)
         parsed = [:]
         version += 1
+        MCPManager.shared.keepOnly(enabledMCPServers)
     }
 
     // MARK: Reading

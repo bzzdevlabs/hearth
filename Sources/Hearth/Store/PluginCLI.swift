@@ -17,6 +17,7 @@ enum PluginCLI {
       enable <name>[@<marketplace>]
       disable <name>[@<marketplace>]
       list [--json] [--available]   installed plugins (--available: everything the marketplaces offer)
+      mcp test [server]             start the MCP servers of enabled plugins (or one), list their tools, stop them
       help
 
     Add --data-dir <folder> to use another settings folder. Installing a plugin means trusting its author.
@@ -77,6 +78,9 @@ enum PluginCLI {
                     let p = try store.setEnabled(rest[0], cmd == "enable")
                     out("\(cmd == "enable" ? "Enabled" : "Disabled") \(p.id).")
                 case "list": list(flags)
+                case "mcp":
+                    guard rest.first == "test", rest.count <= 2 else { return fail("usage: Hearth plugin mcp test [server]", 2) }
+                    return mcpTest(rest.count == 2 ? rest[1] : nil)
                 default: return fail("unknown command “\(cmd)”. Try: Hearth plugin help", 2)
                 }
                 return 0
@@ -158,6 +162,50 @@ enum PluginCLI {
             let record = try store.commit(plan)
             out("Installed \(record.id) \(record.version) (enabled).")
             return 0
+        }
+
+        // MARK: MCP
+
+        /// Starts each server as a session would, prints its tools, stops it. Calls no tool.
+        func mcpTest(_ only: String?) -> Int32 {
+            let all = store.enabledMCPServers
+            let servers = all.filter { only == nil || $0.name == only }
+            if servers.isEmpty {
+                return only == nil ? { out("No enabled plugin has an MCP server."); return 0 }()
+                    : fail("no enabled plugin has an MCP server named “\(only!)”. Servers: \(all.map(\.name).joined(separator: ", ")).")
+            }
+            var status: Int32 = 0
+            for s in servers {
+                out("\(s.name)  (\(s.plugin))  \(s.commandLine)")
+                guard s.kind == .stdio else {
+                    out("  not supported yet (only local stdio servers)")
+                    continue
+                }
+                let conn = MCPConnection(name: s.name, command: s.command, args: s.args, env: s.env, clientVersion: Updater.currentVersion)
+                // This runs on the main thread with no run loop turning: the client works on its own threads,
+                // so waiting here for it is safe.
+                let done = DispatchSemaphore(value: 0)
+                nonisolated(unsafe) var result: Result<[MCPConnection.Tool], Error> = .success([])
+                Task.detached {
+                    do { result = .success(try await conn.start()) } catch { result = .failure(error) }
+                    done.signal()
+                }
+                done.wait()
+                conn.stop()
+                switch result {
+                case .success(let tools):
+                    out("  running · \(tools.count) tool\(tools.count == 1 ? "" : "s")")
+                    for t in tools {
+                        let name = MCPAgentTool.toolName(server: s.name, tool: t.name)
+                        let d = MemoryStore.oneLine(t.description)
+                        out("  \(name)  \(d.count > 100 ? String(d.prefix(99)) + "…" : d)")
+                    }
+                case .failure(let e):
+                    out("  failed: \(e.localizedDescription)")
+                    status = 1
+                }
+            }
+            return status
         }
 
         // MARK: List

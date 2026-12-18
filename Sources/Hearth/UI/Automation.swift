@@ -219,6 +219,7 @@ enum Automation {
             "title": s.title, "model": s.model, "effort": s.effort.rawValue, "mode": s.permissionMode.rawValue,
             "workingDirectory": s.workingDirectory.path, "project": s.project?.name ?? NSNull(),
             "plugins": PluginStore.shared.enabledIDs,
+            "mcp": MCPManager.shared.report(for: s.id),
             "memory": { let c = MemoryStore.shared.counts(projectID: s.projectID); return ["project": c.project, "global": c.global] }(),
             "userMessages": users.count, "imagesSent": users.reduce(0) { $0 + $1.images.count },
             "modelTurns": assistant.count, "toolCalls": calls.count, "toolCallsByName": byTool,

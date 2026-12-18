@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SessionStore.shared.saveAllNow()
         AppSettings.shared.save()
         OMLXServer.shared.stopIfOwned()
+        MCPManager.shared.stopAll()
         // A helper model pinned in an Ollama that Hearth did not start would otherwise stay loaded for ever.
         if !OllamaServer.shared.startedByApp { OllamaClient.shared.unloadNow(ChatRequest.pinned) }
         OllamaServer.shared.stopIfOwned()

@@ -156,6 +156,30 @@ struct EnvironmentPane: View {
                 }
                 .buttonStyle(.link)
             }
+            mcpTools
+        }
+    }
+
+    /// Tools of the running MCP servers, each with a switch like single tools have. Listed once a session has run.
+    @ViewBuilder private var mcpTools: some View {
+        let tools = MCPManager.shared.allAgentTools.compactMap { $0 as? MCPAgentTool }
+        if !tools.isEmpty {
+            let on = tools.filter { !session.disabledTools.contains($0.name) }.count
+            VStack(alignment: .leading, spacing: 2) {
+                Text("MCP tools · \(min(on, MCPManager.maxToolsPerSession)) of \(tools.count) on").font(.caption).foregroundStyle(.secondary)
+                ForEach(tools, id: \.name) { tool in
+                    Toggle(isOn: Binding(
+                        get: { !session.disabledTools.contains(tool.name) },
+                        set: { v in
+                            if v { session.disabledTools.remove(tool.name) } else { session.disabledTools.insert(tool.name) }
+                            session.touch()
+                        })) {
+                        Text("\(tool.server): \(tool.tool.name)").font(.caption).lineLimit(1)
+                    }
+                    .toggleStyle(.checkbox)
+                    .help(tool.summary)
+                }
+            }
         }
     }
 
