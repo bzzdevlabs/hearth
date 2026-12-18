@@ -154,9 +154,11 @@ extension PluginStore {
             guard let m = marketplace(named: parts[1]) else { throw PluginError("No marketplace named “\(parts[1])”. Add it with: Hearth plugin marketplace add <source>") }
             market = m
         } else {
-            let holders = marketplaces.filter { m in
-                if case .success(let manifest) = manifest(of: m) { return manifest.entries.contains { $0.name == pluginName } }
-                return false
+            // A plain loop: with a multi-statement closure, Swift 6.3 resolves `filter` to Foundation's
+            // Predicate overload and refuses to compile.
+            var holders: [KnownMarketplace] = []
+            for m in marketplaces {
+                if case .success(let found) = manifest(of: m), found.entries.contains(where: { $0.name == pluginName }) { holders.append(m) }
             }
             guard holders.count == 1 else {
                 throw PluginError(holders.isEmpty ? "No marketplace has a plugin named “\(pluginName)”." : "Several marketplaces have “\(pluginName)”: give name@marketplace.")
