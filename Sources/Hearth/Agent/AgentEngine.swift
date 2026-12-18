@@ -17,11 +17,15 @@ enum Engine {
     /// cut: some models, Qwen4 at higher effort among them, can reason without end and never act.
     static let thinkingLimit = Int(ProcessInfo.processInfo.environment["HEARTH_THINKING_LIMIT"] ?? "") ?? 28_000
 
-    static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
+    static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onTool: ((_ name: String, _ chars: Int, _ path: String?) -> Void)? = nil,
+                       onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
         var out = Completion()
         var pendingContent = "", pendingThinking = ""
         var pendingTokens = 0
+        var pendingChars = 0.0
         var lastFlush = Date.distantPast
+        var tool: (name: String, chars: Int, path: String?)?
+        var toolChanged = false
         for try await chunk in OllamaClient.shared.chat(req) {
             try Task.checkCancellation()
             out.content += chunk.content
@@ -29,12 +33,17 @@ enum Engine {
             out.calls += chunk.toolCalls
             pendingContent += chunk.content
             pendingThinking += chunk.thinking
-            if !chunk.content.isEmpty || !chunk.thinking.isEmpty { pendingTokens += 1 }
+            // The server packs several tokens into one piece, so pieces are not tokens: estimate from the
+            // text received (about 3.7 characters per token for English and code).
+            pendingChars += Double(chunk.content.count + chunk.thinking.count)
+            let estimate = Int(pendingChars / 3.7)
+            if estimate > 0 { pendingTokens += estimate; pendingChars -= Double(estimate) * 3.7 }
+            if let name = chunk.toolName { tool = (name, chunk.toolChars, chunk.toolPath ?? tool?.path); toolChanged = true }
             if chunk.done {
                 out.stats = chunk.stats
                 out.doneReason = chunk.doneReason
             }
-            if let limit = thinkingLimit, !chunk.done, out.content.isEmpty, out.calls.isEmpty, out.thinking.count > limit {
+            if let limit = thinkingLimit, !chunk.done, out.content.isEmpty, out.calls.isEmpty, tool == nil, out.thinking.count > limit {
                 // Leaving the loop ends the stream, which cancels the request on the server.
                 if !pendingThinking.isEmpty { onDelta("", pendingThinking, pendingTokens) }
                 out.doneReason = "thinking_limit"
@@ -42,11 +51,15 @@ enum Engine {
             }
             let now = Date()
             if chunk.done || now.timeIntervalSince(lastFlush) > 0.04 {
-                if !pendingContent.isEmpty || !pendingThinking.isEmpty {
+                if !pendingContent.isEmpty || !pendingThinking.isEmpty || pendingTokens > 0 {
                     onDelta(pendingContent, pendingThinking, pendingTokens)
                     pendingContent = ""
                     pendingThinking = ""
                     pendingTokens = 0
+                }
+                if toolChanged, let tool {
+                    onTool?(tool.name, tool.chars, tool.path)
+                    toolChanged = false
                 }
                 lastFlush = now
             }
@@ -249,17 +262,33 @@ extension Session {
                     break
                 }
                 await compactIfNeeded(numCtx: numCtx, system: system)
-                statusText = steps == 1 && ModelStore.shared.running.contains(where: { $0.name == model }) == false ? "Loading \(model)…" : "Thinking…"
+                statusText = steps == 1 && ModelStore.shared.running.contains(where: { $0.name == model }) == false ? "Loading \(model)…" : "Reading the conversation…"
+                liveRequestStartedAt = Date()
+                liveToolChars = 0
+                liveLastDeltaAt = nil
                 live = ChatMessage(role: .assistant)
                 liveTokens = 0
                 liveStartedAt = nil
 
                 var req = ChatRequest(model: model, messages: wireContext(system: system, vision: vision), tools: tools, think: think, numCtx: numCtx)
                 req.temperature = tools.isEmpty ? nil : 0.6
-                let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit) { [weak self] content, thinking, tokens in
+                let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit, onTool: { [weak self] name, chars, path in
+                    guard let self else { return }
+                    // The model is writing a tool call: say which, so a long file does not look like a stall.
+                    let file = path.map { ($0 as NSString).lastPathComponent }
+                    switch name {
+                    case "write_file": self.statusText = "Writing \(file ?? "a file")…"
+                    case "edit_file": self.statusText = "Editing \(file ?? "a file")…"
+                    case "run_command": self.statusText = "Preparing a command…"
+                    case "": self.statusText = "Preparing a step…"
+                    default: self.statusText = "Preparing \(name.replacingOccurrences(of: "_", with: " "))…"
+                    }
+                    self.liveToolChars = chars
+                }) { [weak self] content, thinking, tokens in
                     guard let self else { return }
                     if self.liveStartedAt == nil { self.liveStartedAt = Date() }
                     self.liveTokens += tokens
+                    self.liveLastDeltaAt = Date()
                     if !thinking.isEmpty { self.live?.thinking += thinking; self.statusText = "Reasoning…" }
                     if !content.isEmpty { self.live?.content += content; self.statusText = "Writing…" }
                 }
@@ -293,7 +322,7 @@ extension Session {
                         messages.append(ChatMessage(role: .assistant, content: "_Stopped: the model kept reasoning without acting. Try a lower reasoning effort, or split the task._"))
                         break
                     }
-                    messages.append(ChatMessage(role: .user, content: "Note from the app: that was a long stretch of reasoning without any action, so I stopped it and kept it above as your notes. Do not plan again. Act on the notes now: write the file or make the next tool call, and settle the remaining details as you write.", hidden: true))
+                    messages.append(ChatMessage(role: .user, content: "Note from the app: that was a long stretch of reasoning without any action, so I stopped it and kept it above as your notes. Do not plan again. Act now: if this is code, write the file as a skeleton that compiles (types, signatures, empty bodies), then fill it in one function at a time, settling each detail when you reach it; otherwise make the next tool call or give your answer.", hidden: true))
                     continue
                 }
                 if done.doneReason == "length", msg.toolCalls.isEmpty {

@@ -106,6 +106,13 @@ final class Session: Identifiable {
     var lastTokensPerSecond: Double = 0
     var liveTokens = 0
     var liveStartedAt: Date?
+    /// When the request in progress was sent (the model may read for a long time before its first token).
+    var liveRequestStartedAt: Date?
+    /// Characters of tool-call arguments written so far in the request in progress.
+    var liveToolChars = 0
+    /// When the last piece of reasoning or text arrived. The MLX server sends a tool call only once it is
+    /// complete, so a silence after this means the model is writing one (a file, a command).
+    var liveLastDeltaAt: Date?
 
     // UI state
     var draft = ""

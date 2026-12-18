@@ -129,11 +129,16 @@ final class OpenAIClient {
                                 slot.name += f["name"] as? String ?? ""
                                 slot.args += f["arguments"] as? String ?? ""
                                 calls[index] = slot
+                                chunk.toolName = slot.name
+                                chunk.toolChars = calls.values.reduce(0) { $0 + $1.args.count }
+                                if let r = slot.args.range(of: #""(?:path|file_path)"\s*:\s*"([^"]+)""#, options: .regularExpression) {
+                                    chunk.toolPath = String(slot.args[r]).components(separatedBy: "\"").dropLast().last
+                                }
                             }
                             if let reason = choice["finish_reason"] as? String { finish = reason }
                         }
                         if firstToken == nil, !chunk.content.isEmpty || !chunk.thinking.isEmpty || !calls.isEmpty { firstToken = Date() }
-                        if !chunk.content.isEmpty || !chunk.thinking.isEmpty { continuation.yield(chunk) }
+                        if !chunk.content.isEmpty || !chunk.thinking.isEmpty || chunk.toolName != nil { continuation.yield(chunk) }
                     }
                     if status >= 400 {
                         let obj = (try? JSONSerialization.jsonObject(with: Data(errorBody.utf8))) as? [String: Any]

@@ -423,17 +423,20 @@ private struct LiveRow: View {
                 }
             }
             if session.state == .running, showsStatus(live) {
-                HStack(spacing: 7) {
-                    ProgressView().controlSize(.mini)
-                    Text(session.statusText.isEmpty ? "Working…" : session.statusText)
-                        .lineLimit(1)
-                    if let start = session.liveStartedAt, session.liveTokens > 8 {
-                        let rate = Double(session.liveTokens) / max(Date().timeIntervalSince(start), 0.2)
-                        Text(String(format: "· %.0f tok/s", rate)).monospacedDigit().foregroundStyle(.tertiary)
+                // Always says what is happening and for how long: reading the conversation, reasoning, writing
+                // text, or writing a tool call (a long file used to look like a stall).
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 7) {
+                        ProgressView().controlSize(.mini)
+                        Text(phase(now: context.date))
+                            .fontWeight(.medium)
+                            .foregroundStyle(.primary.opacity(0.75))
+                            .lineLimit(1)
+                        Text(progress(now: context.date)).monospacedDigit().lineLimit(1)
                     }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -443,9 +446,45 @@ private struct LiveRow: View {
     /// (streaming reasoning or text, or a running step with its own spinner).
     private func showsStatus(_ live: ChatMessage?) -> Bool {
         guard let live else { return true }
-        if live.toolCalls.contains(where: { $0.status == .running || $0.status == .awaitingApproval }) { return false }
-        if live.toolCalls.isEmpty, !live.thinking.isEmpty || !live.content.isEmpty { return false }
-        return true
+        return !live.toolCalls.contains(where: { $0.status == .running || $0.status == .awaitingApproval })
+    }
+
+    /// Seconds without anything arriving, once the model had started to answer: it is writing a tool call.
+    private func silence(now: Date) -> TimeInterval? {
+        guard let last = session.liveLastDeltaAt, session.liveStartedAt != nil else { return nil }
+        let quiet = now.timeIntervalSince(last)
+        return quiet > 3 ? quiet : nil
+    }
+
+    private func phase(now: Date) -> String {
+        if silence(now: now) != nil, session.liveToolChars == 0 { return "Writing the next step (a file or a command)…" }
+        return session.statusText.isEmpty ? "Working…" : session.statusText
+    }
+
+    /// "· 1:23 · 2,950 tokens · 22 tok/s" for the request in progress; an estimate ("about …") while the model
+    /// writes a tool call, which the server only sends once complete.
+    private func progress(now: Date) -> String {
+        var parts: [String] = []
+        if let sent = session.liveRequestStartedAt {
+            let s = max(0, Int(now.timeIntervalSince(sent)))
+            parts.append(String(format: "%d:%02d", s / 60, s % 60))
+        }
+        if session.liveTokens > 8, let start = session.liveStartedAt {
+            let until = session.liveLastDeltaAt ?? now
+            let rate = Double(session.liveTokens) / max(until.timeIntervalSince(start), 0.2)
+            if let quiet = silence(now: now) {
+                parts.append("about \((session.liveTokens + Int(rate * quiet)).formatted()) tokens")
+            } else {
+                parts.append("about \(session.liveTokens.formatted()) tokens")
+            }
+            parts.append(String(format: "%.0f tok/s", rate))
+        } else if let quiet = silence(now: now) {
+            parts.append(String(format: "%d s on this step", Int(quiet)))
+        }
+        if session.liveToolChars > 400 {
+            parts.append(session.liveToolChars >= 1000 ? String(format: "%.1fk characters", Double(session.liveToolChars) / 1000) : "\(session.liveToolChars) characters")
+        }
+        return parts.isEmpty ? "" : "· " + parts.joined(separator: " · ")
     }
 }
 

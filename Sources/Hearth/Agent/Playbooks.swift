@@ -149,6 +149,7 @@ enum Playbooks {
         # go
         > Go code: writing, building, testing, concurrency.
 
+        - Anything longer than about 150 lines: do NOT design it all in your head first. Your first write creates the file with the types, every function signature and `panic("not implemented")` bodies, and it must build. Then fill in one function or one small group at a time with edit_file, running `go build ./...` after each and the tests as soon as they can run. Settle each detail when you reach it, by re-reading that part of the specification.
         - Check after every change: `go build ./... && go vet ./... && go test ./...`. Use `go test -race ./...` whenever goroutines, mutexes or channels are involved.
         - This Mac works offline: standard library only unless the module is already vendored or in the module cache (`GOFLAGS=-mod=mod GOPROXY=off go build ./...` tells you).
         - Errors are values: return them, wrap with `fmt.Errorf("doing x: %w", err)`, compare with `errors.Is` / `errors.As`. A library does not panic on bad input.
@@ -161,6 +162,7 @@ enum Playbooks {
         # rust
         > Rust code: writing, building, testing, working with the borrow checker.
 
+        - Anything longer than about 150 lines: do NOT design it all in your head first. Your first write creates the file with the types, every function signature and `todo!()` bodies, and it must compile. Then fill in one function or one small group at a time with edit_file, running `cargo build --offline` after each and the tests as soon as they can run. Settle each detail when you reach it, by re-reading that part of the specification.
         - Check after every change: `cargo build --offline` then `cargo test --offline`. This Mac works offline: no new crates; `cargo tree --offline` shows what is available.
         - Read the FIRST compiler error only, fix it, build again. Later errors are often consequences.
         - Borrowing: take `&str` and `&[T]` in parameters, return owned values (`String`, `Vec<T>`). When the borrow checker blocks you, clone at the boundary first and make it correct; optimise after the tests pass.
@@ -173,6 +175,7 @@ enum Playbooks {
         # c
         > C and assembly: memory safety, build flags, the ARM64 calling convention of this Mac.
 
+        - Anything longer than about 150 lines: do NOT design it all in your head first. Write the header and a source file with every function as a stub that compiles, then fill in one function at a time with edit_file, compiling after each and running the tests as soon as they can run.
         - Build while developing with `clang -std=c11 -Wall -Wextra -g -fsanitize=address,undefined` and treat every warning as a bug. Leak detection is not part of the sanitizer on this Mac: use `leaks --atExit -- ./program`.
         - Every `malloc`/`realloc` result is checked. `p = realloc(p, n)` loses the block on failure: use a temporary. After `realloc`, every older pointer into the block is dead.
         - Sizes and indexes are `size_t`; do not compare signed with unsigned; check `a + b` and `a * b` for overflow before allocating.
@@ -185,6 +188,7 @@ enum Playbooks {
         # web
         > TypeScript, JavaScript, HTML and CSS, web frameworks.
 
+        - Anything longer than about 150 lines: do NOT design it all in your head first. Write the structure first (types, component and function signatures with empty bodies, the HTML skeleton), check that it type-checks or loads, then fill in one part at a time with edit_file, checking after each.
         - This Mac works offline: no `npm install`, no CDN links, no web fonts. Look in `node_modules` and `package.json` for what is already there before choosing a library; otherwise use the platform (DOM, fetch, CSS grid, ES modules).
         - A page meant to be opened by the user is ONE self-contained HTML file: CSS in `<style>`, JavaScript in `<script type="module">`, images inline (SVG or data URIs).
         - Type-check with `tsc --noEmit` (TypeScript 5.8 is installed); run tests with `node --test` or `bun test`; check a plain script with `node --check file.js`.
@@ -197,6 +201,7 @@ enum Playbooks {
         # python
         > Python scripts and packages on this Mac.
 
+        - Anything longer than about 150 lines: do NOT design it all in your head first. Your first write creates the module with the classes, every function signature, docstrings and `raise NotImplementedError` bodies. Then fill in one function or one small group at a time with edit_file, running the tests after each. Settle each detail when you reach it, by re-reading that part of the specification.
         - Python 3.12. Installed and usable offline: numpy, matplotlib, openpyxl, python-pptx, reportlab, pytest. NOT installed: pandas, requests, python-docx. No `pip install`: this Mac works offline, so use the standard library (csv, json, sqlite3, statistics, decimal, datetime, pathlib, argparse, re, subprocess, unittest).
         - Check after every change: `python3 -m py_compile file.py`, then the tests (`python3 -m pytest -q`, or `python3 -m unittest discover -s tests`).
         - Money and exact decimals use `decimal.Decimal` built from strings, never `float`. Round once, at the end, with an explicit rounding mode.

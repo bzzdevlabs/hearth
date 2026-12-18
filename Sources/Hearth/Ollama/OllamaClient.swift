@@ -47,6 +47,11 @@ struct ChatChunk {
     var content = ""
     var thinking = ""
     var toolCalls: [ToolCall] = []
+    /// While the model is still writing a tool call: its name, how many characters of arguments so far, and the
+    /// file path among them once it is there. Lets the app show progress during a long write.
+    var toolName: String?
+    var toolChars = 0
+    var toolPath: String?
     var done = false
     var doneReason: String?
     var stats: GenStats?
