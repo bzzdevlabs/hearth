@@ -6,7 +6,7 @@ tokens, generation / prompt-reading / tool time."""
 import glob, json, os, sys
 
 root = sys.argv[1]; labels = sys.argv[2:] or sorted(os.listdir(root))
-TASKS = ["bugfix", "logstat", "calc", "orders", "billing"]
+TASKS = ["bugfix", "logstat", "calc", "orders", "billing", "gokv", "rustconf", "cfix"]
 print(f'{"run":26} {"task":8} {"checks":>8} {"time s":>7} {"turns":>5} {"out tok":>7} {"tok/s":>6} {"gen s":>6} {"read s":>6} {"tools s":>7} {"errors":>6}')
 for label in labels:
     tot_p = tot_n = tot_t = 0; pct = []

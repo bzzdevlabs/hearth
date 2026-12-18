@@ -130,6 +130,8 @@ final class Session: Identifiable {
     var expandedSteps: Set<String> = []
     /// Rows the user expanded in the Tasks pane.
     var expandedTasks: Set<String> = []
+    /// Playbooks in this session's system prompt (see Playbooks.pick).
+    @ObservationIgnored var playbooks: [String] = []
     /// The to-do card above the composer is folded to its header.
     var todoCollapsed = false
 

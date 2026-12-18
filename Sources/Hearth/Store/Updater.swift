@@ -64,7 +64,7 @@ final class Updater {
     /// Called at launch and every few hours: checks at most once a day, when automatic checks are on.
     func checkIfDue() async {
         if Automation.flag("--update-check") { return await check() }
-        guard AppSettings.shared.v.autoUpdateCheck, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard AppSettings.shared.v.autoUpdateCheck, !AppSettings.shared.v.offline, Bundle.main.bundleURL.pathExtension == "app" else { return }
         if let last = lastChecked, Date().timeIntervalSince(last) < 20 * 3600 { return }
         await check()
     }

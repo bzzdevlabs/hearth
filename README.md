@@ -27,6 +27,14 @@ in Settings.
 - **MLX models tuned for the machine**: Hearth sets the server options that were measured fastest for a model
   (for Qwen4: its 13 GB lookup table left on disk, two drafted tokens per step), asks before a model may run the
   tokenizer code it ships, and lets you choose how much memory the server leaves to other apps.
+- **Works offline**: with *Offline mode* on (Settings), nothing leaves the Mac: the web tools are removed, downloads
+  and the update check are off, the model is told there is no network, and the model server is started so that it
+  contacts nothing. Checked by running Hearth and its server in a sandbox that blocks every non-local connection.
+- **Playbooks**: short written procedures (debugging, Go, Rust, C and assembly, web, Python, design, brainstorming,
+  presentations, data, writing) in `~/.hearth/playbooks`, yours to edit or extend. Hearth hands the model the ones
+  that fit the folder and the request; the model can read the others.
+- **Checks the work before finishing**: when the model says it is done after changing files, Hearth runs the
+  folder's build and tests (Go, Rust, TypeScript, Python, make) and hands back any failure, twice at most.
 - **Guards for small models**: a turn that only reasons without end is cut and asked to act; after several
   turns of commands with no file changed the model is asked to stop probing and name the cause.
 - **Context management**: old tool results are trimmed and the conversation is summarised before

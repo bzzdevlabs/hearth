@@ -285,6 +285,10 @@ struct PullTracker {
     // MARK: Pull
 
     func startPull(_ tag: String) {
+        if AppSettings.shared.v.offline {
+            pulls[tag] = PullState(status: "", error: "Offline mode is on (Settings): downloads are disabled.", isActive: false)
+            return
+        }
         let tag = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty, pulls[tag]?.isActive != true else { return }
         pullTasks[tag]?.cancel()

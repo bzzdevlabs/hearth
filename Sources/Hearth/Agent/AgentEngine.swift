@@ -112,7 +112,7 @@ enum Engine {
         return chars * 10 / 35 + images * 600
     }
 
-    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool) -> String {
+    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false) -> String {
         let names = Set(tools.map(\.name))
         var p = isSubagent
             ? "You are a subagent of Hearth, an AI agent running locally on the user's Mac. You were given one self-contained task. Complete it with the tools you have, then reply with a final report: the findings or result, concrete and complete, because the report is all the main agent will see. Do not ask questions; make reasonable assumptions and state them.\n"
@@ -145,6 +145,10 @@ enum Engine {
         }
         p += "\n- Format replies in Markdown. Be concise.\n\n# Environment\n"
         p += "Working directory: \(workingDirectory.path) (relative paths resolve here)\nSystem: macOS with zsh. Command-line tools are the BSD versions (for example `stat -f%z file`, `sed -i '' …`, `date -v+1d`), not GNU.\nDate: \(today())"
+        if offline {
+            p += "\nNetwork: none. This Mac works offline: do not download packages, clone repositories or fetch URLs, and do not suggest that the user does; use the toolchains and libraries already installed, and say so when something needed is missing."
+        }
+        p += Playbooks.promptSection(canRead: names.contains("read_playbook"))
         return p
     }
 
@@ -204,13 +208,25 @@ extension Session {
         let tools = (details?.supportsTools ?? true) ? ToolRegistry.tools(for: self) : []
         let think = Engine.thinkValue(effort, details)
         let vision = details?.supportsVision ?? false
-        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false)
+        // Playbooks that fit this folder and this request go with the request itself (not in the system prompt,
+        // which stays the same for every session so the server's cache of it is reused). Each is given once.
+        if let i = messages.lastIndex(where: { $0.role == .user && !$0.hidden }), messages[i].appNote == nil {
+            let fresh = Playbooks.pick(prompt: messages[i].content, workingDirectory: workingDirectory).filter { !playbooks.contains($0) }
+            if let note = Playbooks.note(for: fresh) {
+                messages[i].appNote = note
+                playbooks += fresh
+            }
+        }
+        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline)
         var steps = 0
         var nudged = false
         var repeats: [String: Int] = [:]
         var probing = 0
         var probingNotes = 0
         var thinkingCuts = 0
+        var changed: Set<String> = []
+        var checks = 0
+        var checkAsked = false
 
         do {
             while true {
@@ -252,17 +268,21 @@ extension Session {
                     return c
                 }
                 if done.doneReason == "thinking_limit" {
-                    // Runaway reasoning: keep the start of it for the record, drop it from what the model reads back
-                    // (a long loop in the context invites another one), and ask for an action.
+                    // A turn that only reasons, past the limit. It may be a loop (seen with Qwen4) or a long plan
+                    // (seen with Inkling drafting a whole parser in its head). Either way the reasoning is kept:
+                    // it goes back to the model as its own notes, so nothing has to be thought again, and it is
+                    // asked to act on them.
                     thinkingCuts += 1
-                    msg.thinking = String(msg.thinking.prefix(1500)) + "\n… [reasoning cut by the app after \(Engine.thinkingLimit / 1000)k characters]"
+                    let notes = msg.thinking
+                    msg.thinking = String(notes.prefix(1500)) + "\n… [reasoning stopped by the app after \(Engine.thinkingLimit / 1000)k characters; it continues as notes below]"
+                    msg.content = "My working notes so far:\n\n" + notes
                     live = nil
                     messages.append(msg)
                     if thinkingCuts >= 3 {
                         messages.append(ChatMessage(role: .assistant, content: "_Stopped: the model kept reasoning without acting. Try a lower reasoning effort, or split the task._"))
                         break
                     }
-                    messages.append(ChatMessage(role: .user, content: "Note from the app: you reasoned for a long time without acting, so that reasoning was cut. Do not start over. Decide with what you know: make the next tool call now, or give your answer.", hidden: true))
+                    messages.append(ChatMessage(role: .user, content: "Note from the app: that was a long stretch of reasoning without any action, so I stopped it and kept it above as your notes. Do not plan again. Act on the notes now: write the file or make the next tool call, and settle the remaining details as you write.", hidden: true))
                     continue
                 }
                 if done.doneReason == "length", msg.toolCalls.isEmpty {
@@ -277,6 +297,32 @@ extension Session {
                         live = nil
                         messages.append(ChatMessage(role: .user, content: "You stopped without answering. Give your answer to the user now, or call a tool.", hidden: true))
                         continue
+                    }
+                    // The model says it is done. If it changed files and the folder has a build or tests, check
+                    // before believing it: run them (autonomous mode) or ask the model to (other modes), and hand
+                    // back the failure. At most two rounds, so a check that cannot pass does not trap the run.
+                    if settings.v.verifyBeforeFinish, !changed.isEmpty, checks < 2, tools.contains(where: { $0.name == "run_command" }),
+                       let check = ProjectCheck.command(in: workingDirectory, changed: Array(changed)) {
+                        if permissionMode == .auto, let runner = ToolRegistry.find("run_command") {
+                            checks += 1
+                            statusText = "Checking the work…"
+                            let ctx = ToolContext(sessionID: id, workingDirectory: workingDirectory, browser: { [unowned self] in self.browser })
+                            let out = try? await runner.run(["command": .string(check), "timeout_seconds": 300], ctx)
+                            if let out, out.isError, !Task.isCancelled {
+                                messages.append(msg)
+                                live = nil
+                                changed.removeAll()
+                                messages.append(ChatMessage(role: .user, content: "Note from the app: before accepting your answer I ran the project's check, `\(check)`, and it did not pass.\n\n\(out.text.clipped(6000))\n\nFind the cause and fix it, then give your answer again.", hidden: true))
+                                continue
+                            }
+                            if out != nil { msg.content += "\n\n_Checked by Hearth: `\(check.components(separatedBy: " 2>&1").first ?? check)` passes._" }
+                        } else if !checkAsked {
+                            checkAsked = true
+                            messages.append(msg)
+                            live = nil
+                            messages.append(ChatMessage(role: .user, content: "Note from the app: before you finish, run `\(check)` and fix whatever fails. If you already ran exactly this after your last change and it passed, say so and finish.", hidden: true))
+                            continue
+                        }
                     }
                     messages.append(msg)
                     live = nil
@@ -295,6 +341,12 @@ extension Session {
 
                 let toolMessages = await executeCalls(tools: tools, vision: vision)
                 let called = Set((live?.toolCalls ?? []).map(\.name))
+                for c in live?.toolCalls ?? [] where c.status == .done && (c.name == "write_file" || c.name == "edit_file") {
+                    if let p = c.arguments.string("path") ?? c.arguments.string("file_path") {
+                        let full = (p as NSString).expandingTildeInPath
+                        changed.insert(full.hasPrefix("/") ? full : workingDirectory.appendingPathComponent(full).standardizedFileURL.path)
+                    }
+                }
                 if let finished = live { messages.append(finished) }
                 messages.append(contentsOf: toolMessages)
                 live = nil
@@ -366,6 +418,9 @@ extension Session {
             }
             if !vision { m.images = [] }
             if m.role == .user, let note = Engine.attachmentNote(m.attachments) {
+                m.content = m.content.isEmpty ? note : m.content + "\n\n" + note
+            }
+            if m.role == .user, let note = m.appNote {
                 m.content = m.content.isEmpty ? note : m.content + "\n\n" + note
             }
             out.append(m)

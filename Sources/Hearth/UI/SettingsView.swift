@@ -68,8 +68,17 @@ private struct GeneralSettings: View {
                     }
                 }
             }
+            Section("Working offline") {
+                Toggle("Offline mode", isOn: $settings.v.offline)
+                Text("Nothing leaves this Mac: web search and fetch are removed from the tools, downloads and the update check are off, the model is told there is no network, and the MLX server is started so that it contacts nothing (this last part applies the next time Hearth starts).")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Check the work before finishing", isOn: $settings.v.verifyBeforeFinish)
+                Text("When the model says it is done after changing files, Hearth runs the folder's build and tests (Go, Rust, TypeScript, Python, make) and hands back any failure. In Autonomous mode Hearth runs them itself; in the other modes it asks the model to.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $settings.v.autoUpdateCheck)
+                    .disabled(settings.v.offline)
                 LabeledContent("This version") {
                     HStack {
                         Text(updateStatus).foregroundStyle(.secondary).lineLimit(2)

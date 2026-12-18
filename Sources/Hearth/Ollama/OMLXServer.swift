@@ -36,6 +36,7 @@ final class OMLXServer {
     nonisolated(unsafe) static var apiKey = ""
     nonisolated(unsafe) static var cacheGB = 4
     nonisolated(unsafe) static var memoryGuard = "balanced"
+    nonisolated(unsafe) static var offline = false
 
     static var dataDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/omlx") }
     static var modelDirectory: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".hearth/models") }
@@ -95,6 +96,14 @@ final class OMLXServer {
                        "--paged-ssd-cache-max-size", "\(max(1, Self.cacheGB))GB",
                        // How much memory stays free for other apps; a tighter reserve lets a large model run next to them.
                        "--memory-guard", ["safe", "balanced", "aggressive"].contains(Self.memoryGuard) ? Self.memoryGuard : "balanced"]
+        if Self.offline {
+            // The server only ever serves folders that are already on disk; these keep its libraries from
+            // looking anything up (model metadata, telemetry) when there is no network, or when none is wanted.
+            var env = ProcessInfo.processInfo.environment
+            for (k, v) in ["HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
+                           "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"] { env[k] = v }
+            p.environment = env
+        }
         p.currentDirectoryURL = Self.dataDirectory
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice

@@ -51,6 +51,9 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     /// Absolute paths of files and folders the user attached (folders end in "/"). Optional so that
     /// sessions saved before attachments existed still load.
     var attachments: [String]?
+    /// Text the app adds to this message when it is sent to the model (the playbooks chosen for the request).
+    /// Optional so that older saved sessions still decode.
+    var appNote: String?
     var createdAt = Date()
     var stats: GenStats?
     var isError = false

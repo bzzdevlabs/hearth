@@ -41,6 +41,11 @@ struct SettingsData: Codable, Equatable {
     var defaultGroups: [ToolGroup] = ToolGroup.allCases
     /// Look for a newer release once a day and offer to install it.
     var autoUpdateCheck = true
+    /// Work without any network: no web tools, no downloads, no update check, and the model server is told not to
+    /// contact anything. Everything else runs as usual.
+    var offline = false
+    /// When the model says it is done after changing files, run the project's build and tests and hand it any failure.
+    var verifyBeforeFinish = true
 
     init() {}
 
@@ -68,6 +73,8 @@ struct SettingsData: Codable, Equatable {
         modelProfiles = try c.decodeIfPresent([String: ModelProfile].self, forKey: .modelProfiles) ?? d.modelProfiles
         defaultGroups = try c.decodeIfPresent([ToolGroup].self, forKey: .defaultGroups) ?? d.defaultGroups
         autoUpdateCheck = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateCheck) ?? d.autoUpdateCheck
+        offline = try c.decodeIfPresent(Bool.self, forKey: .offline) ?? d.offline
+        verifyBeforeFinish = try c.decodeIfPresent(Bool.self, forKey: .verifyBeforeFinish) ?? d.verifyBeforeFinish
     }
 }
 
@@ -86,6 +93,7 @@ final class AppSettings {
         OMLXServer.apiKey = v.mlxKey
         OMLXServer.cacheGB = v.mlxCacheGB
         OMLXServer.memoryGuard = v.mlxMemoryGuard
+        OMLXServer.offline = v.offline
         ChatRequest.pinned = v.keepLoaded && !v.utilityModel.isEmpty ? [v.utilityModel] : []
     }
     /// Launch-argument override of the context length (testing only, never saved).

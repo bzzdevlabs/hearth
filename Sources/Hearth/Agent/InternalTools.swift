@@ -101,7 +101,7 @@ enum InternalTools {
 }
 
 enum ToolRegistry {
-    static let all: [AgentTool] = FileTools.all + ShellTools.all + WebTools.all + BrowserTools.all + InternalTools.all
+    static let all: [AgentTool] = FileTools.all + ShellTools.all + WebTools.all + BrowserTools.all + InternalTools.all + [ReadPlaybookTool()]
     private static let byName: [String: AgentTool] = Dictionary(all.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
 
     static func find(_ name: String) -> AgentTool? { byName[name] }
@@ -110,6 +110,7 @@ enum ToolRegistry {
 
     @MainActor
     static func tools(for session: Session) -> [AgentTool] {
-        all.filter { session.enabledGroups.contains($0.group) && !session.disabledTools.contains($0.name) }
+        let offline = AppSettings.shared.v.offline
+        return all.filter { session.enabledGroups.contains($0.group) && !session.disabledTools.contains($0.name) && !(offline && $0.group == .web) }
     }
 }
