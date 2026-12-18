@@ -89,8 +89,9 @@ final class OpenAIClient {
         // level (Inkling 2 reasons as long at "none" as at "high") this is the only control that works.
         if let budget = r.thinkingBudget, budget > 0, OMLXServer.isMLX(r.model) { body["thinking_budget"] = budget }
         // The MLX server only enforces a JSON schema when built with its grammar extra; without it the
-        // request is refused, so the schema is left to the prompt there.
-        if let f = r.format, case .object = f, !OMLXServer.isMLX(r.model) {
+        // request is refused, so the schema is left to the prompt there. With it, a small helper model
+        // answers in valid JSON every time and stops instead of rambling (measured on page digests).
+        if let f = r.format, case .object = f, !OMLXServer.isMLX(r.model) || OMLXServer.enforcesSchemas {
             body["response_format"] = ["type": "json_schema", "json_schema": ["name": "answer", "schema": f.any]] as [String: Any]
         }
 

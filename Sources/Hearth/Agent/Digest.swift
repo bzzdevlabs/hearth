@@ -15,8 +15,10 @@ enum Digester {
 
     /// Pages shorter than this are handed over whole: summarising them saves nothing.
     static let minimumChars = 3_000
-    /// Most page text the helper is asked to read in one go (about 9k tokens).
-    static let maximumChars = 36_000
+    /// Most page text the helper is asked to read in one go (about 18k tokens). The default helper reads
+    /// 700 to 1,400 tokens a second, so a page of this size costs about twenty seconds; half this limit
+    /// cut long pages before their answer.
+    static let maximumChars = 72_000
 
     /// The helper to use for a session, or nil when digests are off or no separate helper model is installed.
     /// The session's own model is never used: a side request would evict its cached conversation.

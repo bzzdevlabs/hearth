@@ -27,7 +27,7 @@ enum ModelCatalog {
     /// Default model for new sessions when installed.
     static let defaultMain = "mlx://Inkling-2-Mini-oQ3e-mtp"
     /// Default model for titles and cheap subagents when installed.
-    static let defaultSmall = "qwen3.5:4b-q4_K_M"
+    static let defaultSmall = "mlx://gemma-4-E2B-it-oQ4e-mtp"
 
     static let entries: [CatalogModel] = [
         // Main agent. "Measured" figures come from scripts/bench.py on an M1 Pro 32 GB (13 Dec 2026, Ollama 0.40.22,
@@ -71,6 +71,12 @@ enum ModelCatalog {
         CatalogModel(tag: "bonsai-2:9b", name: "Bonsai 2 9B (ternary)", role: .small, sizeGB: 3.2,
                      params: "9B", quant: "ternary (q2_0)", context: 262_144, tools: true, thinking: true, vision: true,
                      note: "Released Oct 2026. Measured here: 13 of 14 tasks (one run), 23 tok/s, 3.2 GB. Same accuracy as Qwen3.5 4B but slower."),
+        // Helper for session titles and web page digests. Measured on an M1 Pro 32 GB (18 Dec 2026) with Hearth's own
+        // prompts on eight pages of 750 to 10,000 tokens, cold cache, JSON schema enforced.
+        CatalogModel(tag: "mlx://gemma-4-E2B-it-oQ4e-mtp", name: "Gemma 4 E2B (4-bit, MLX)", role: .small, sizeGB: 3.7,
+                     params: "2B effective", quant: "oQ4e + draft head", context: 131_072, tools: true, thinking: false, vision: true,
+                     note: "Released Apr 2026. The helper that reads web pages and names sessions, on the built-in MLX server next to the main model (4 GB in memory). Measured here: 7 of 8 page digests right in 33 s in all (700 to 1,400 tok/s reading), titles in half a second. Qwen3.5 2B got 6 of 8 with one runaway answer, Qwen3.5 4B 6 of 8 in 117 s, Qwen3.5 0.8B 1 of 8; the main model doing it itself takes 20 to 70 s a page and cannot title (its reasoning uses up the allowance).",
+                     recommended: true, repo: "Jundot/gemma-4-E2B-it-oQ4e-mtp"),
         CatalogModel(tag: "qwen3.5:4b-q4_K_M", name: "Qwen3.5 4B", role: .small, sizeGB: 3.3,
                      params: "4B", quant: "Q4_K_M", context: 262_144, tools: true, thinking: true, vision: true,
                      note: "Released Mar 2026. Measured here: 13 of 14 tasks (one run), 33 tok/s, 3.8 GB in memory. Best small model tested: quick sessions, titles and cheap subagents.",

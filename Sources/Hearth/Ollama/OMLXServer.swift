@@ -82,6 +82,10 @@ final class OMLXServer {
 
     static var isInstalled: Bool { findBinary() != nil }
 
+    /// True when the server can hold a model to a JSON schema. The oMLX app ships the grammar library; a
+    /// Homebrew build has it only when installed with its grammar extra, and refuses such requests without it.
+    static let enforcesSchemas: Bool = findBinary()?.contains(".app/Contents/") ?? false
+
     /// True when there is at least one model folder to serve.
     static var hasModels: Bool {
         // A model sits directly in the folder or one level down, under its publisher's name.

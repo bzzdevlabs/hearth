@@ -137,6 +137,13 @@ struct PullTracker {
             if mlxModels.first(where: { $0.id == id })?.loaded != true { try? await OMLXServer.shared.load(id) }
         }
         let helper = s.v.utilityModel
+        // A helper on the MLX server is loaded next to the main model, so the first title or page digest
+        // does not wait for it (4 to 10 s) while the main model is answering.
+        if OMLXServer.isMLX(helper), helper != main, mlxState == .running, isInstalled(helper) {
+            let id = OpenAIClient.modelID(helper)
+            try? await OMLXServer.shared.setPinned(id, true)
+            if mlxModels.first(where: { $0.id == id })?.loaded != true { try? await OMLXServer.shared.load(id) }
+        }
         if !helper.isEmpty, helper != main, !OpenAIClient.isRemote(helper), isInstalled(helper),
            !running.contains(where: { Self.normalized($0.name) == Self.normalized(helper) }) {
             let details = await self.details(for: helper)
