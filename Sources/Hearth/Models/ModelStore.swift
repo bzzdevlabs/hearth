@@ -192,8 +192,11 @@ struct PullTracker {
         let m = mlxModels.first { OMLXServer.name($0.id) == name }
         var caps: Set<String> = ["completion", "tools", "thinking"]
         if m?.vision ?? false { caps.insert("vision") }
-        return ModelDetails(capabilities: caps, contextLength: m?.contextLength,
-                            thinkingValues: [.string("none"), .string("low"), .string("medium"), .string("high")],
+        // Inkling 2 cannot switch its reasoning off: asked for none, it reasoned longer than at "low" (seven
+        // minutes before acting, measured). Without "none" in the list, Off maps to the lowest level it has.
+        let alwaysReasons = OMLXServer.traits(of: OpenAIClient.modelID(name))?.modelType.hasPrefix("inkling2") ?? false
+        let levels: [JSONValue] = (alwaysReasons ? [] : [.string("none")]) + [.string("low"), .string("medium"), .string("high")]
+        return ModelDetails(capabilities: caps, contextLength: m?.contextLength, thinkingValues: levels,
                             quantization: "MLX", family: "MLX")
     }
 
