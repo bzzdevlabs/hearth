@@ -18,6 +18,7 @@ struct EnvironmentPane: View {
                 contextSection
                 if !ProjectStore.shared.projects.isEmpty || session.projectID != nil { projectSection }
                 notesSection
+                pluginsSection
                 folderSection
                 modelSection
                 connectorsSection
@@ -132,6 +133,25 @@ struct EnvironmentPane: View {
                 Spacer(minLength: 0)
                 Button("Manage…") {
                     SettingsNav.shared.tab = "memory"
+                    openSettings()
+                }
+                .buttonStyle(.link)
+            }
+        }
+    }
+
+    // MARK: Plugins
+
+    private var pluginsSection: some View {
+        let store = PluginStore.shared
+        let enabled = store.enabledPlugins.count
+        return section("Plugins") {
+            HStack(spacing: 8) {
+                Image(systemName: "puzzlepiece.extension").foregroundStyle(Color.accentColor)
+                Text(store.installed.isEmpty ? "None installed" : "\(enabled) enabled").font(.callout)
+                Spacer(minLength: 0)
+                Button("Manage…") {
+                    SettingsNav.shared.tab = "plugins"
                     openSettings()
                 }
                 .buttonStyle(.link)

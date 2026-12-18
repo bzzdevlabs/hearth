@@ -18,6 +18,7 @@ struct SettingsView: View {
             ModelSettings().tabItem { Label("Models", systemImage: "cpu") }.tag("models")
             ProjectSettings().tabItem { Label("Projects", systemImage: "folder.badge.gearshape") }.tag("projects")
             MemorySettings().tabItem { Label("Memory", systemImage: "brain") }.tag("memory")
+            PluginSettings().tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }.tag("plugins")
         }
         .frame(width: 620, height: 520)
         .onChange(of: AppSettings.shared.v) { AppSettings.shared.save() }

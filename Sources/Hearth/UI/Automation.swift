@@ -38,7 +38,7 @@ import WebKit
 ///   --ctx <tokens>         context length for this launch only (not saved)
 ///   --max-steps <n>        step limit for this launch only (not saved)
 ///   --open-tools           open the tool picker of the composer
-///   --settings-tab <general|permissions|models|projects|memory>
+///   --settings-tab <general|permissions|models|projects|memory|plugins>
 ///   --report <path>        when every scripted session is idle, write a JSON report of what happened
 ///   --unload-when-done     then unload loaded models (same path as the Unload button)
 ///   --quit-when-done       then quit
@@ -218,6 +218,7 @@ enum Automation {
         var d: [String: Any] = [
             "title": s.title, "model": s.model, "effort": s.effort.rawValue, "mode": s.permissionMode.rawValue,
             "workingDirectory": s.workingDirectory.path, "project": s.project?.name ?? NSNull(),
+            "plugins": PluginStore.shared.enabledIDs,
             "memory": { let c = MemoryStore.shared.counts(projectID: s.projectID); return ["project": c.project, "global": c.global] }(),
             "userMessages": users.count, "imagesSent": users.reduce(0) { $0 + $1.images.count },
             "modelTurns": assistant.count, "toolCalls": calls.count, "toolCallsByName": byTool,

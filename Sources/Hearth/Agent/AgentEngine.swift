@@ -138,14 +138,14 @@ enum Engine {
         return chars * 10 / 35 + images * 600
     }
 
-    /// The project's instructions, then the memory section, go last: everything before them is identical in every
+    /// The project's instructions, then the memory and plugin skill sections, go last: everything before them is identical in every
     /// project and session, so the model server's cache of the prompt's start is reused.
-    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false, project: Project? = nil, memory: String = "") -> String {
+    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false, project: Project? = nil, memory: String = "", skills: String = "") -> String {
         var p = baseSystemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: isSubagent, offline: offline)
         if let project, !project.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             p += "\n\n# Project: \(project.name)\n" + project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return p + memory
+        return p + memory + skills
     }
 
     private static func baseSystemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool) -> String {
@@ -272,6 +272,7 @@ extension Session {
 
     private func run() async {
         let settings = AppSettings.shared
+        PluginStore.shared.reload()  // plugins may have been installed or switched from the command line meanwhile
         let details = await ModelStore.shared.details(for: model)
         let numCtx = settings.numCtx(for: model, details: details)
         contextLimit = numCtx
@@ -281,15 +282,19 @@ extension Session {
         // Playbooks that fit this folder and this request go with the request itself (not in the system prompt,
         // which stays the same for every session so the server's cache of it is reused). Each is given once.
         if let i = messages.lastIndex(where: { $0.role == .user && !$0.hidden }), messages[i].appNote == nil {
-            let fresh = Playbooks.pick(prompt: messages[i].content, workingDirectory: workingDirectory).filter { !playbooks.contains($0) }
-            if let note = Playbooks.note(for: fresh) {
-                messages[i].appNote = note
-                playbooks += fresh
+            // A plugin command is shown as typed; its text goes with the request, ahead of any playbooks that fit it.
+            let command = PluginStore.shared.expandCommand(messages[i].content)
+            let fresh = Playbooks.pick(prompt: command ?? messages[i].content, workingDirectory: workingDirectory).filter { !playbooks.contains($0) }
+            let playbookNote = Playbooks.note(for: fresh)
+            if command != nil || playbookNote != nil {
+                messages[i].appNote = [command, playbookNote].compactMap { $0 }.joined(separator: "\n\n")
+                if playbookNote != nil { playbooks += fresh }
             }
         }
         let toolNames = Set(tools.map(\.name))
+        let skills = toolNames.contains(PluginTools.readSkill) ? PluginStore.shared.skillPromptSection() : ""
         let memory = MemoryStore.shared.promptSection(projectID: projectID, canSave: toolNames.contains(MemoryTools.remember), canRecall: toolNames.contains(MemoryTools.recall))
-        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline, project: project, memory: memory)
+        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline, project: project, memory: memory, skills: skills)
         if OMLXServer.isMLX(model) { await OMLXServer.shared.makeRoom(for: OpenAIClient.modelID(model)) }
         var steps = 0
         var nudged = false
@@ -759,7 +764,7 @@ extension Session {
         let subModel = (!preferred.isEmpty && store.isInstalled(preferred)) ? preferred : model
         let details = await store.details(for: subModel)
         let numCtx = settings.numCtx(for: subModel, details: details)
-        let excluded = Set([InternalTools.delegate, InternalTools.updateTasks, InternalTools.showWidget]).union(MemoryTools.names)
+        let excluded = Set([InternalTools.delegate, InternalTools.updateTasks, InternalTools.showWidget]).union(MemoryTools.names).union(PluginTools.names)
         let subTools = (details?.supportsTools ?? true) ? tools.filter { !excluded.contains($0.name) } : []
         let vision = details?.supportsVision ?? false
         let think = Engine.thinkValue(effort == .high ? .medium : effort, details)

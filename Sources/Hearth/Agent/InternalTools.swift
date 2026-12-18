@@ -101,20 +101,26 @@ enum InternalTools {
 }
 
 enum ToolRegistry {
-    static let all: [AgentTool] = FileTools.all + ShellTools.all + WebTools.all + BrowserTools.all + InternalTools.all + [ReadPlaybookTool()] + MemoryTools.all
+    static let all: [AgentTool] = FileTools.all + ShellTools.all + WebTools.all + BrowserTools.all + InternalTools.all + [ReadPlaybookTool()] + MemoryTools.all + PluginTools.all
     private static let byName: [String: AgentTool] = Dictionary(all.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
 
     static func find(_ name: String) -> AgentTool? { byName[name] }
 
-    static func tools(in group: ToolGroup) -> [AgentTool] { all.filter { $0.group == group } }
+    /// The tools of a group for the pickers; the plugin tool is left out while no enabled plugin has a skill.
+    @MainActor
+    static func tools(in group: ToolGroup) -> [AgentTool] {
+        let skills = PluginStore.shared.hasSkills
+        return all.filter { $0.group == group && (skills || !PluginTools.names.contains($0.name)) }
+    }
 
     @MainActor
     static func tools(for session: Session) -> [AgentTool] {
         let offline = AppSettings.shared.v.offline
         let memory = AppSettings.shared.v.memoryEnabled
+        let skills = PluginStore.shared.hasSkills
         return all.filter {
             session.enabledGroups.contains($0.group) && !session.disabledTools.contains($0.name)
-                && !(offline && $0.group == .web) && !(!memory && MemoryTools.names.contains($0.name))
+                && !(offline && $0.group == .web) && !(!memory && MemoryTools.names.contains($0.name)) && !(!skills && PluginTools.names.contains($0.name))
         }
     }
 }

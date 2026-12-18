@@ -1,7 +1,15 @@
 import AppKit
 import SwiftUI
 
+/// Entry point. `Hearth plugin …` is a command line tool and must finish before any window or Dock icon exists.
 @main
+enum Launcher {
+    static func main() {
+        PluginCLI.runIfRequested()
+        HearthApp.main()
+    }
+}
+
 struct HearthApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
