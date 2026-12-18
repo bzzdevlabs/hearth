@@ -54,6 +54,8 @@ in Settings.
   turns of commands with no file changed the model is asked to stop probing and name the cause.
 - **Context management**: old tool results are trimmed and the conversation is summarised before
   the context fills up.
+- **Plugins**: marketplaces and plugins made for Claude Code install from the command line; their skills, slash
+  commands and local MCP servers are used, and Settings shows what is installed.
 - **Web digests**: when a small helper model is set, it reads fetched pages and the top search
   results in a throwaway context and hands the session's model a short answer with sources. One
   `web_search` call with a question replaces a search plus several page reads.
@@ -72,6 +74,100 @@ in Settings.
 - **Updates**: Hearth looks for a newer GitHub release once a day and asks before installing it. An
   approved update is downloaded, checked against the release's SHA-256 checksum, installed in
   place of the running copy, and the app reopens. *Hearth → Check for Updates…* does it on demand.
+
+## How to use the main features
+
+In the commands below, `Hearth` is the program inside the app:
+
+```bash
+alias Hearth=/Applications/Hearth.app/Contents/MacOS/Hearth
+```
+
+### Projects
+
+A project is a named place to start sessions in: a folder, a model, reasoning effort, permission mode, tools and
+standing instructions. Create one from the sort menu of the sidebar (*New project…*) or in Settings → Projects; the
+"+" beside a project in the sidebar starts a session there, and ⌘N starts one in the project of the session you are in.
+
+```bash
+Hearth --project "My project" --prompt "Summarise the open TODOs"   # scripted session in a project
+```
+
+### Memory
+
+The model keeps lasting facts with three tools: `remember`, `recall` and `forget`. A memory is global (your
+preferences) or belongs to one project. Say "remember that…" or let the model decide; read, edit, add and delete
+them in Settings → Memory, where one switch turns the feature off. Each memory is a Markdown file:
+
+```
+~/Library/Application Support/Hearth/memory/global/<name>.md
+~/Library/Application Support/Hearth/memory/projects/<project id>/<name>.md
+```
+
+### Model names
+
+Models are shown by a readable name (`Inkling-2-Mini-oQ3e-mtp` reads "Inkling 2 Mini · 3-bit"); the technical id
+stays in a tooltip and in the Models window, where a right click renames a model.
+
+```bash
+Hearth --model-name mlx://Inkling-2-Mini-oQ3e-mtp    # prints: Inkling 2 Mini · 3-bit
+```
+
+### Helper model: session titles and web pages
+
+A small second model names sessions and reads web pages for the main one (`web_fetch`, `web_search`), so the main
+model receives a short answer instead of a whole page. The default is Gemma 4 E2B on the built-in MLX server: 4 GB
+in memory, titles in half a second, a 10,000-token page in under ten seconds. Hearth picks it by itself once it is
+installed (Models window, *Small & fast*), or:
+
+```bash
+Hearth --pull mlx://gemma-4-E2B-it-oQ4e-mtp
+```
+
+Choose another one, or none, in Settings. With offline mode on, the web tools are off and the helper only
+names sessions.
+
+### One copy of the models for every account
+
+```bash
+mkdir -p /Users/Shared/Hearth/models
+mv ~/.hearth/models/* /Users/Shared/Hearth/models/
+chmod -R go+rX,go-w /Users/Shared/Hearth
+```
+
+From then on every account's Hearth serves that folder. The account that owns it downloads and removes models; the
+others use them.
+
+### Plugins and marketplaces
+
+Hearth reads the marketplaces and plugins made for Claude Code. They are added from the command line and shown in
+Settings → Plugins.
+
+```bash
+Hearth plugin marketplace add <folder | owner/repo | git URL>
+Hearth plugin marketplace list
+Hearth plugin marketplace update [name]
+Hearth plugin marketplace remove <name>
+
+Hearth plugin list --available            # what the marketplaces offer
+Hearth plugin install <name>@<marketplace>   # shows what it contains and asks; -y to skip the question
+Hearth plugin list [--json]
+Hearth plugin disable <name>              # and: enable, uninstall
+Hearth plugin mcp test [server]           # starts the plugin's MCP servers and lists their tools
+```
+
+What Hearth uses from a plugin:
+
+| Part | Use |
+|---|---|
+| Skills (`skills/<name>/SKILL.md`) | listed to the model, which reads one with `read_skill` when it applies |
+| Commands (`commands/*.md`) | typed as `/<plugin>:<command> arguments` (or `/<command>` when the name is unique) |
+| MCP servers (`.mcp.json`, local stdio) | started on first use; their tools appear as `mcp__<server>__<tool>` and ask before running, like a shell command |
+| MCP servers over HTTP, agents, hooks | shown in Settings, not used yet |
+
+Plugin sources of type `npm`, `archive` and `command` are refused. Installing a plugin means trusting its author:
+an MCP server is a program that runs on the Mac with your rights, and the install step prints its exact command line
+first. Cloning a marketplace from GitHub needs the network; a folder works offline.
 
 ## Requirements
 
