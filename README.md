@@ -17,6 +17,9 @@ in Settings.
 - **Projects**: name a folder once with its model, reasoning effort, permissions, tools and standing
   instructions, then start sessions in it with one click from the sidebar. The instructions go at
   the end of the system prompt, so the model server's cache of its start is shared by every project.
+- **Memory**: the model saves lasting facts (your preferences, or facts about one project) as Markdown files you can
+  read and edit, and sees a short list of them at the end of its prompt; it reads one in full when it needs it.
+  Global and per-project, off with one switch in Settings.
 - **Tools**: read, write and edit files, search, run shell commands, web search and fetch, a
   per-session browser (navigate, read, click, type, screenshot), HTML widgets, a task list, and
   subagents that work in their own context.

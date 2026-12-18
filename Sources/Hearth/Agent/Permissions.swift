@@ -73,6 +73,10 @@ enum Permissions {
         case .alwaysAllow: return .allow
         case .followMode: break
         }
+        // Memory tools count as safe everywhere except read-only, where changing anything is refused like a write.
+        if mode == .readOnly, MemoryTools.writers.contains(tool) {
+            return .deny("The session is in read-only mode: \(tool) is not allowed. Tell the user what you would have saved instead.")
+        }
         if risk == .safe || risk == .read { return .allow }
         if mode == .readOnly, risk == .write || risk == .execute {
             return .deny("The session is in read-only mode: \(tool) is not allowed. Explain what you would do instead of doing it.")

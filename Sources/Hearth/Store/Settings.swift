@@ -46,6 +46,8 @@ struct SettingsData: Codable, Equatable {
     var offline = false
     /// When the model says it is done after changing files, run the project's build and tests and hand it any failure.
     var verifyBeforeFinish = true
+    /// Let the model save lasting facts (global or per project) and list them in its prompt.
+    var memoryEnabled = true
 
     init() {}
 
@@ -75,6 +77,7 @@ struct SettingsData: Codable, Equatable {
         autoUpdateCheck = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateCheck) ?? d.autoUpdateCheck
         offline = try c.decodeIfPresent(Bool.self, forKey: .offline) ?? d.offline
         verifyBeforeFinish = try c.decodeIfPresent(Bool.self, forKey: .verifyBeforeFinish) ?? d.verifyBeforeFinish
+        memoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryEnabled) ?? d.memoryEnabled
     }
 }
 

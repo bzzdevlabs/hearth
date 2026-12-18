@@ -138,12 +138,14 @@ enum Engine {
         return chars * 10 / 35 + images * 600
     }
 
-    /// The project's instructions go last: everything before them is identical in every project, so the model
-    /// server's cache of the prompt's start is reused.
-    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false, project: Project? = nil) -> String {
-        let base = baseSystemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: isSubagent, offline: offline)
-        guard let project, !project.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return base }
-        return base + "\n\n# Project: \(project.name)\n" + project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The project's instructions, then the memory section, go last: everything before them is identical in every
+    /// project and session, so the model server's cache of the prompt's start is reused.
+    static func systemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool = false, project: Project? = nil, memory: String = "") -> String {
+        var p = baseSystemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: isSubagent, offline: offline)
+        if let project, !project.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            p += "\n\n# Project: \(project.name)\n" + project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return p + memory
     }
 
     private static func baseSystemPrompt(tools: [AgentTool], workingDirectory: URL, isSubagent: Bool, offline: Bool) -> String {
@@ -285,7 +287,9 @@ extension Session {
                 playbooks += fresh
             }
         }
-        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline, project: project)
+        let toolNames = Set(tools.map(\.name))
+        let memory = MemoryStore.shared.promptSection(projectID: projectID, canSave: toolNames.contains(MemoryTools.remember), canRecall: toolNames.contains(MemoryTools.recall))
+        let system = Engine.systemPrompt(tools: tools, workingDirectory: workingDirectory, isSubagent: false, offline: settings.v.offline, project: project, memory: memory)
         if OMLXServer.isMLX(model) { await OMLXServer.shared.makeRoom(for: OpenAIClient.modelID(model)) }
         var steps = 0
         var nudged = false
@@ -680,7 +684,7 @@ extension Session {
         let ctx = ToolContext(sessionID: id, workingDirectory: workingDirectory, browser: { [unowned self] in
             if !self.showBrowser { self.setShown(.browser, true) }
             return self.browser
-        }, helperModel: Digester.helperModel(sessionModel: model))
+        }, helperModel: Digester.helperModel(sessionModel: model), projectID: projectID)
         let settings = AppSettings.shared
         let risk = tool.effectiveRisk(call.arguments, ctx)
         let decision = Permissions.decide(
@@ -755,7 +759,7 @@ extension Session {
         let subModel = (!preferred.isEmpty && store.isInstalled(preferred)) ? preferred : model
         let details = await store.details(for: subModel)
         let numCtx = settings.numCtx(for: subModel, details: details)
-        let excluded: Set<String> = [InternalTools.delegate, InternalTools.updateTasks, InternalTools.showWidget]
+        let excluded = Set([InternalTools.delegate, InternalTools.updateTasks, InternalTools.showWidget]).union(MemoryTools.names)
         let subTools = (details?.supportsTools ?? true) ? tools.filter { !excluded.contains($0.name) } : []
         let vision = details?.supportsVision ?? false
         let think = Engine.thinkValue(effort == .high ? .medium : effort, details)

@@ -6,6 +6,7 @@ import SwiftUI
 struct EnvironmentPane: View {
     @Bindable var session: Session
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @State private var branch: String?
     private var models: ModelStore { ModelStore.shared }
     private var settings: AppSettings { AppSettings.shared }
@@ -16,6 +17,7 @@ struct EnvironmentPane: View {
             VStack(alignment: .leading, spacing: 20) {
                 contextSection
                 if !ProjectStore.shared.projects.isEmpty || session.projectID != nil { projectSection }
+                notesSection
                 folderSection
                 modelSection
                 connectorsSection
@@ -111,6 +113,29 @@ struct EnvironmentPane: View {
             Text("Moving a session changes the instructions it gets from the next message on; its folder, model and settings stay as they are.")
                 .font(.caption).foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Memory
+
+    /// What the model has saved that applies here; not the memory the models take (see `memorySection`).
+    private var notesSection: some View {
+        let counts = MemoryStore.shared.counts(projectID: session.projectID)
+        return section("Memory") {
+            HStack(spacing: 8) {
+                Image(systemName: "brain").foregroundStyle(Color.accentColor)
+                if !settings.v.memoryEnabled {
+                    Text("Off").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text(session.projectID == nil ? "\(counts.global) global" : "\(counts.project) project · \(counts.global) global").font(.callout)
+                }
+                Spacer(minLength: 0)
+                Button("Manage…") {
+                    SettingsNav.shared.tab = "memory"
+                    openSettings()
+                }
+                .buttonStyle(.link)
+            }
         }
     }
 

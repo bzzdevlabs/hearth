@@ -70,6 +70,8 @@ struct ToolContext {
     let browser: @MainActor () -> BrowserController
     /// Small model that condenses web pages for this session; nil = hand over the page text as is.
     var helperModel: String? = nil
+    /// The session's project, for tools whose data is kept per project.
+    var projectID: UUID? = nil
 
     /// Resolve a model-supplied path: `~` expanded, relative paths against the working directory.
     func resolve(_ path: String) -> URL {

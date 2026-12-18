@@ -1,15 +1,23 @@
 import AppKit
 import SwiftUI
 
-struct SettingsView: View {
-    @State private var tab = Automation.value("--settings-tab") ?? "general"
+/// Lets other views open Settings on a given tab.
+@MainActor
+@Observable
+final class SettingsNav {
+    static let shared = SettingsNav()
+    var tab = Automation.value("--settings-tab") ?? "general"
+}
 
+struct SettingsView: View {
     var body: some View {
-        TabView(selection: $tab) {
+        @Bindable var nav = SettingsNav.shared
+        TabView(selection: $nav.tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             PermissionSettings().tabItem { Label("Permissions", systemImage: "hand.raised") }.tag("permissions")
             ModelSettings().tabItem { Label("Models", systemImage: "cpu") }.tag("models")
             ProjectSettings().tabItem { Label("Projects", systemImage: "folder.badge.gearshape") }.tag("projects")
+            MemorySettings().tabItem { Label("Memory", systemImage: "brain") }.tag("memory")
         }
         .frame(width: 620, height: 520)
         .onChange(of: AppSettings.shared.v) { AppSettings.shared.save() }
