@@ -19,6 +19,7 @@ enum ModelNames {
 
     /// "mlx://Qwen4-35B-A3B-oQ4e-mtp" -> "Qwen 4 35B A3B · 4-bit". Pure; never returns an empty string for a non-empty tag.
     static func derived(_ tag: String) -> String {
+        if MistralClient.isMistral(tag) { return MistralClient.readableName(MistralClient.modelID(tag)) }
         var rest = Substring(tag)
         for scheme in ["mlx://", "openai://"] where rest.hasPrefix(scheme) { rest = rest.dropFirst(scheme.count) }
         // A publisher prefix ("org/name") says who made it, not what it is.

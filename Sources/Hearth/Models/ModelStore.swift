@@ -190,11 +190,13 @@ struct PullTracker {
             out += ids.map { OllamaModel(name: OpenAIClient.prefix + $0, size: 0, family: "OpenAI-compatible server",
                                          parameterSize: "", quantization: "", contextLength: nil, modifiedAt: nil) }
         }
+        out += await mistralEntries()   // none while offline or without a key
         return out
     }
 
     /// What Hearth knows about a model that is not served by Ollama.
     private func remoteDetails(_ name: String) -> ModelDetails {
+        if MistralClient.isMistral(name) { return mistralDetails(name) }
         guard OMLXServer.isMLX(name) else { return Self.remoteDetails }
         let m = mlxModels.first { OMLXServer.name($0.id) == name }
         var caps: Set<String> = ["completion", "tools", "thinking"]
@@ -288,6 +290,7 @@ struct PullTracker {
     }
 
     func isInstalled(_ tag: String) -> Bool {
+        if MistralClient.isMistral(tag), AppSettings.shared.v.offline { return false }
         let n = Self.normalized(tag)
         return installed.contains { Self.normalized($0.name) == n }
     }

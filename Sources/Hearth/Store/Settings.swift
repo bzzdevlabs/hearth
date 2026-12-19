@@ -106,6 +106,7 @@ final class AppSettings {
         OMLXServer.cacheGB = v.mlxCacheGB
         OMLXServer.memoryGuard = v.mlxMemoryGuard
         OMLXServer.offline = v.offline
+        MistralClient.offline = v.offline
         ChatRequest.pinned = v.keepLoaded && !v.utilityModel.isEmpty ? [v.utilityModel] : []
     }
     /// Launch-argument override of the context length (testing only, never saved).
@@ -171,6 +172,10 @@ final class AppSettings {
     /// Context length is per model (not per session): two sessions asking the same model for different
     /// context sizes would make Ollama reload it on every turn.
     func numCtx(for model: String, details: ModelDetails? = nil) -> Int {
+        // A cloud model has its own fixed context; nothing is loaded here, so use all of it unless asked otherwise.
+        if MistralClient.isMistral(model) {
+            return ctxOverride ?? v.modelProfiles[model]?.numCtx ?? details?.contextLength ?? 32_768
+        }
         let wanted = ctxOverride ?? v.modelProfiles[model]?.numCtx ?? v.defaultNumCtx
         if let limit = details?.contextLength, limit > 0 { return min(wanted, limit) }
         return wanted

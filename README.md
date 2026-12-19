@@ -34,6 +34,9 @@ in Settings.
 - **MLX models tuned for the machine**: Hearth sets the server options that were measured fastest for a model
   (for Qwen4: its 13 GB lookup table left on disk, two drafted tokens per step), asks before a model may run the
   tokenizer code it ships, and lets you choose how much memory the server leaves to other apps.
+- **Mistral models, if you want them**: with a Mistral API key, Mistral's cloud models (tools, reasoning, vision)
+  appear in the model menus marked "cloud". Nothing changes for local models, and none of Mistral's is ever chosen
+  for you; offline mode switches them off.
 - **Works offline**: with *Offline mode* on (Settings), nothing leaves the Mac: the web tools are removed, downloads
   and the update check are off, the model is told there is no network, and the model server is started so that it
   contacts nothing. Checked by running Hearth and its server in a sandbox that blocks every non-local connection.
@@ -174,6 +177,25 @@ and the identity provider cannot read or forge what is exchanged. Paired browser
 and can be revoked one by one; signing out forgets them all. Everything a remote browser does is written to
 `remote.log` in Hearth's support folder. The protocol and the threats it was designed against are in
 [docs/remote-control.md](docs/remote-control.md).
+
+### Mistral models (cloud)
+
+Create a key at [console.mistral.ai](https://console.mistral.ai) (API requests need pay-as-you-go credit or a paid
+plan), then paste it in Settings → General → Mistral and press *Check*: Hearth says how many models the key can use.
+The key is kept in the macOS Keychain, not in `settings.json`; *Remove* deletes it. Because the app is signed ad hoc,
+macOS may ask again after an update whether Hearth may read it.
+
+Mistral's chat models then appear in the model menus and in the Models window under "Mistral", marked "cloud", with
+their real context length. A session on one of them sends its conversation, the files the model reads and the results
+of its tools to Mistral's servers; Hearth says so under the prompt and once in the transcript. The helper model and
+subagents use Mistral only if you choose a Mistral model for them in Settings. With offline mode on, Mistral models are
+not offered, a session on one cannot send, and no request at all goes to Mistral.
+
+```bash
+MISTRAL_API_KEY=... Hearth --model mistral://mistral-large-latest --prompt "Summarise README.md"   # scripted, key not stored
+```
+
+`scripts/mistral-mock/server.mjs` imitates the API for tests (`--mistral-url http://127.0.0.1:<port>`, key `test`).
 
 ### Plugins and marketplaces
 

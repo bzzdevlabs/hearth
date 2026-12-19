@@ -55,6 +55,8 @@ struct ChatChunk {
     var done = false
     var doneReason: String?
     var stats: GenStats?
+    /// A line for the session's status while nothing else arrives (a cloud API asking to wait).
+    var status: String?
 }
 
 struct ChatRequest {
@@ -265,6 +267,7 @@ final class OllamaClient {
 
     /// Streamed chat completion. Tool calls arrive as complete objects.
     func chat(_ r: ChatRequest) -> AsyncThrowingStream<ChatChunk, Error> {
+        if MistralClient.isMistral(r.model) { return MistralClient.shared.chat(r) }
         if OpenAIClient.isRemote(r.model) { return OpenAIClient.shared.chat(r) }
         var options: [String: Any] = ["num_ctx": r.numCtx]
         if let t = r.temperature { options["temperature"] = t }

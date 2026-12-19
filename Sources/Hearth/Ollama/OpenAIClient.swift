@@ -12,11 +12,12 @@ final class OpenAIClient {
     nonisolated(unsafe) static var apiKey = ""
 
     /// True for every model that is not served by Ollama.
-    static func isRemote(_ model: String) -> Bool { model.hasPrefix(prefix) || OMLXServer.isMLX(model) }
+    static func isRemote(_ model: String) -> Bool { model.hasPrefix(prefix) || OMLXServer.isMLX(model) || MistralClient.isMistral(model) }
     /// The name without Hearth's server prefix.
     static func modelID(_ model: String) -> String {
         if model.hasPrefix(prefix) { return String(model.dropFirst(prefix.count)) }
         if OMLXServer.isMLX(model) { return String(model.dropFirst(OMLXServer.prefix.count)) }
+        if MistralClient.isMistral(model) { return MistralClient.modelID(model) }
         return model
     }
 

@@ -50,7 +50,7 @@ private struct GeneralSettings: View {
             Section("New sessions") {
                 Picker("Model", selection: $settings.v.defaultModel) {
                     if settings.v.defaultModel.isEmpty { Text("None").tag("") }
-                    ForEach(models.installed) { Text(ModelNames.display($0.name)).tag($0.name) }
+                    ForEach(models.offered) { Text(ModelNames.display($0.name) + MistralLabels.suffix($0.name)).tag($0.name) }
                 }
                 Picker("Reasoning", selection: $settings.v.defaultEffort) {
                     ForEach(Effort.allCases) { Text($0.label).tag($0) }
@@ -103,11 +103,11 @@ private struct GeneralSettings: View {
             Section("Helper models") {
                 Picker("Titles and web digests", selection: $settings.v.utilityModel) {
                     Text("Same as the session").tag("")
-                    ForEach(models.installed) { Text(ModelNames.display($0.name)).tag($0.name) }
+                    ForEach(models.offered) { Text(ModelNames.display($0.name) + MistralLabels.suffix($0.name)).tag($0.name) }
                 }
                 Picker("Subagents", selection: $settings.v.subagentModel) {
                     Text("Same as the session").tag("")
-                    ForEach(models.installed) { Text(ModelNames.display($0.name)).tag($0.name) }
+                    ForEach(models.offered) { Text(ModelNames.display($0.name) + MistralLabels.suffix($0.name)).tag($0.name) }
                 }
                 Toggle("Summarise web pages with the helper model", isOn: $settings.v.digestWeb)
                 Toggle("Keep the default and helper models loaded", isOn: $settings.v.keepLoaded)
@@ -146,6 +146,7 @@ private struct GeneralSettings: View {
                 Text("Models of a second local server (oMLX, LM Studio, llama.cpp) appear in the model menu next to Ollama's. Downloads, unloading and context length for them are managed in that server.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            MistralSettingsSection()
             Section("Limits") {
                 Picker("Context length", selection: $settings.v.defaultNumCtx) {
                     ForEach([8192, 16384, 32768, 49152, 65536, 131_072], id: \.self) { Text("\($0.formatted()) tokens").tag($0) }
