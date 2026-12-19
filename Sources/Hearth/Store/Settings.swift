@@ -50,6 +50,10 @@ struct SettingsData: Codable, Equatable {
     var memoryEnabled = true
     /// Names the user gave models, by tag. Display only: the tag is what is stored and sent.
     var modelAliases: [String: String] = [:]
+    /// Let paired browsers follow and steer sessions through the relay (docs/remote-control.md).
+    var remoteEnabled = false
+    /// The relay, for example https://hearth.example.org. Empty = none.
+    var relayURL = ""
 
     init() {}
 
@@ -81,6 +85,8 @@ struct SettingsData: Codable, Equatable {
         verifyBeforeFinish = try c.decodeIfPresent(Bool.self, forKey: .verifyBeforeFinish) ?? d.verifyBeforeFinish
         memoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryEnabled) ?? d.memoryEnabled
         modelAliases = try c.decodeIfPresent([String: String].self, forKey: .modelAliases) ?? d.modelAliases
+        remoteEnabled = try c.decodeIfPresent(Bool.self, forKey: .remoteEnabled) ?? d.remoteEnabled
+        relayURL = try c.decodeIfPresent(String.self, forKey: .relayURL) ?? d.relayURL
     }
 }
 
@@ -130,12 +136,13 @@ final class AppSettings {
         } else if Automation.value("--data-dir") == nil, let data = try? Data(contentsOf: Self.sharedDefaultsURL),
                   var s = try? JSONDecoder().decode(SettingsData.self, from: data) {
             // What belongs to one person does not carry over: the server key, consent to run a model's code,
-            // tool rules such as "always allow", and a working folder inside someone else's home.
+            // tool rules such as "always allow", a working folder inside someone else's home, and remote control.
             let own = SettingsData()
             s.mlxKey = own.mlxKey
             s.mlxTrustedCode = own.mlxTrustedCode
             s.toolRules = own.toolRules
             s.defaultWorkingDirectory = own.defaultWorkingDirectory
+            s.remoteEnabled = own.remoteEnabled
             v = s
         } else {
             v = SettingsData()

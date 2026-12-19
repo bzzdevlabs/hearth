@@ -9,3 +9,9 @@ __pycache__/
 *.pyc
 dist/
 .claude/
+# Relay (Cloudflare Worker): dependencies, local state, and the deployment values of one installation.
+relay/node_modules/
+relay/.wrangler/
+relay/.deploy.env
+relay/.dev.vars
+relay/wrangler.deploy.jsonc

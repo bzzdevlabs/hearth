@@ -38,13 +38,19 @@ import WebKit
 ///   --ctx <tokens>         context length for this launch only (not saved)
 ///   --max-steps <n>        step limit for this launch only (not saved)
 ///   --open-tools           open the tool picker of the composer
-///   --settings-tab <general|permissions|models|projects|memory|plugins>
+///   --settings-tab <general|permissions|models|projects|memory|plugins|account>
 ///   --report <path>        when every scripted session is idle, write a JSON report of what happened
 ///   --unload-when-done     then unload loaded models (same path as the Unload button)
 ///   --quit-when-done       then quit
 ///   --helper <model>       helper model for web digests, for this launch only
 ///   --openai-url <url>     OpenAI-compatible server for this launch only; its models are named openai://<id>
 ///   --time-limit <s>       stop the scripted sessions after s seconds (the report then says timedOut)
+///   --relay-url <url>      remote-control relay for this launch only (not saved)
+///   --remote-link-file <path>  start signing in at launch and write the link (with host and code) to this file
+///                          instead of opening the browser
+///   --remote-pair-file <path>  once signed in and online, create a pairing and write its link to this file;
+///                          remote control counts as on for this launch (not saved)
+///   --remote-selftest      check the remote-control cryptography in-process, print the vectors and exit (before any window)
 @MainActor
 enum Automation {
     static func value(_ key: String) -> String? {

@@ -1,0 +1,27 @@
+// Hearth relay. No account- or domain-specific values here: deploy.sh adds the custom domain and
+// the OIDC settings at deploy time (see README.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hearth-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only the custom domain serves the relay: no *.workers.dev address, no preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    // /link (and any other unknown path) serves index.html.
+    "not_found_handling": "single-page-application",
+    // The Worker runs only for these paths; everything else is a static file (free, unmetered).
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOSTS", "class_name": "HostDO" },
+      { "name": "USERS", "class_name": "UserDO" }
+    ]
+  },
+  // SQLite-backed Durable Objects: the only kind available on the Workers free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HostDO", "UserDO"] }],
+  "observability": { "enabled": false }
+}

@@ -1,0 +1,6 @@
+# Copy to .dev.vars (git-ignored) for `npm run dev`. Values for the mock provider of test/mock-oidc.mjs:
+#   node test/mock-oidc.mjs --port 8798 --client hearth-test --user alice
+OIDC_ISSUER=http://127.0.0.1:8798
+OIDC_CLIENT_ID=hearth-test
+# 32 random bytes, base64url: openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+SESSION_SECRET=

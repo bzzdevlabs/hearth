@@ -71,6 +71,12 @@ in Settings.
     input and full output.
   - *Environment*: context use, working folder and git branch, model and permissions, connectors
     (tool groups, switchable), model servers and the memory the loaded models take.
+- **Account and remote control**: sign in with a passkey ([Pocket ID](https://pocket-id.org), on a server of your
+  own) and follow or steer sessions from a phone or another computer: the transcript as it is written, send a
+  message, stop a run, answer permission prompts, start a session. The Mac opens no port: it keeps one outbound
+  connection to a small relay (Cloudflare Workers, free plan) that passes messages it cannot read, because they are
+  encrypted end to end between a browser you paired and the Mac. Off until you switch it on, and never active in
+  offline mode.
 - **Updates**: Hearth looks for a newer GitHub release once a day and asks before installing it. An
   approved update is downloaded, checked against the release's SHA-256 checksum, installed in
   place of the running copy, and the app reopens. *Hearth → Check for Updates…* does it on demand.
@@ -148,6 +154,26 @@ account's own `settings.json`, with only the values every account should begin w
 It is read once, on the account's first launch; the server key, tool rules and working folder are never taken from it.
 Each account runs its own model server, one at a time: with Hearth open in two accounts, the second one says so and
 asks to quit the first.
+
+### Account and remote control
+
+What runs where, and how to host it without paying anything, is in [deploy/README.md](deploy/README.md): Pocket ID
+for sign-in, and the relay with the web UI ([relay/](relay/README.md)). Once both exist:
+
+1. Settings → Account: enter the relay's address, press **Sign In…**. The browser opens; sign in with your passkey
+   and confirm the code Hearth shows. The Mac is now linked to your account.
+2. Switch **Allow remote control** on.
+3. **Pair a Browser…** shows a QR code and a link, good once, for ten minutes. Scan it with the phone (or open the
+   link on another computer), signed in to the same account. From then on that browser opens the relay's address
+   and sees your sessions.
+
+A paired browser can read sessions, send messages, stop a run, answer permission prompts and start a session. It
+cannot change a session's permission mode, tools, model or folder, delete anything, or reach settings. Two things
+are needed to get in: your passkey, checked by the relay, and the key made by pairing, checked by the Mac; the relay
+and the identity provider cannot read or forge what is exchanged. Paired browsers are listed in Settings → Account
+and can be revoked one by one; signing out forgets them all. Everything a remote browser does is written to
+`remote.log` in Hearth's support folder. The protocol and the threats it was designed against are in
+[docs/remote-control.md](docs/remote-control.md).
 
 ### Plugins and marketplaces
 

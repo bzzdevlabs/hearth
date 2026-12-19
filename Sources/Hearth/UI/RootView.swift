@@ -22,6 +22,7 @@ struct RootView: View {
         .task {
             await AppBoot.run()
             await Automation.run(openWindow: openWindow, openSettings: openSettings)
+            RemoteControl.shared.start()
             // Look for a newer release now and then every few hours (at most one real check a day).
             while !Task.isCancelled {
                 await Updater.shared.checkIfDue()
@@ -194,6 +195,7 @@ struct SidebarView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
             UpdateBanner()
+            RemoteIndicator()
             Divider()
             Button { openWindow(id: "models") } label: {
                 HStack(spacing: 8) {

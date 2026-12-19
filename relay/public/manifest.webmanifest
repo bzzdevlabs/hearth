@@ -1,0 +1,13 @@
+{
+  "name": "Hearth",
+  "short_name": "Hearth",
+  "description": "Follow and steer your Hearth sessions",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#161412",
+  "theme_color": "#161412",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
