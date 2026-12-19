@@ -168,6 +168,7 @@ struct ModelManagerView: View {
                 if let err = store.lastError { errorBanner(err) }
                 downloadsSection
                 installedSection
+                MistralModelsSection()
                 recommendedSection
                 addByNameSection
             }
@@ -341,15 +342,17 @@ struct ModelManagerView: View {
     // MARK: Installed
 
     private var installedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: "Installed", subtitle: store.installed.isEmpty ? nil : "\(store.installed.count) model\(store.installed.count == 1 ? "" : "s")")
+        // Mistral's cloud models have their own group (MistralModelsSection): nothing of them is on this Mac.
+        let local = store.installed.filter { !MistralClient.isMistral($0.name) }
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Installed", subtitle: local.isEmpty ? nil : "\(local.count) model\(local.count == 1 ? "" : "s")")
             Card {
-                if store.installed.isEmpty {
+                if local.isEmpty {
                     Text(store.serverState == nil ? "Loading…" : "No models installed yet. Download one below.")
                         .font(.callout).foregroundStyle(.secondary)
                         .padding(12)
                 } else {
-                    ForEach(Array(store.installed.enumerated()), id: \.element.id) { i, m in
+                    ForEach(Array(local.enumerated()), id: \.element.id) { i, m in
                         if i > 0 { Divider() }
                         installedRow(m)
                     }

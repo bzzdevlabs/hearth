@@ -234,6 +234,7 @@ struct EnvironmentPane: View {
     private var modelSection: some View {
         let effective = settings.effectiveMode(session.permissionMode, model: session.model)
         let server = session.model.isEmpty ? "—"
+            : MistralClient.isMistral(session.model) ? "Mistral's servers (cloud)"
             : OMLXServer.isMLX(session.model) ? "Built-in MLX server"
             : OpenAIClient.isRemote(session.model) ? "Other server" : "Ollama"
         var abilities: [String] = []
@@ -244,6 +245,7 @@ struct EnvironmentPane: View {
             row("Model", session.model.isEmpty ? "None chosen" : ModelNames.display(session.model), mono: false)
                 .help(session.model)
             row("Runs on", server)
+            if MistralClient.isMistral(session.model) { MistralNoticeLine() }
             if !abilities.isEmpty { row("Can use", abilities.joined(separator: ", ")) }
             row("Reasoning", (details?.supportsThinking ?? false) ? session.effort.label : "Not supported by this model")
             row("Permissions", effective.label + (effective != session.permissionMode ? " (limited for this model)" : ""))
@@ -316,6 +318,11 @@ struct EnvironmentPane: View {
             serverRow("MLX (built in)", state: mlxState)
             if !OpenAIClient.baseURL.isEmpty {
                 serverRow("Other server", state: (.secondary, OpenAIClient.baseURL))
+            }
+            if MistralStore.shared.hasKey {
+                serverRow("Mistral (cloud)", state: settings.v.offline ? (.gray, "Off: offline mode")
+                          : MistralStore.shared.lastError != nil ? (.red, MistralStore.shared.lastError ?? "")
+                          : (.orange, "\(MistralStore.shared.models.count) models, on Mistral's servers"))
             }
             Button("Manage models…") { openWindow(id: "models") }.controlSize(.small)
         }

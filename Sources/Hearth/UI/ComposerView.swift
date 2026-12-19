@@ -15,6 +15,7 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if MistralClient.isMistral(session.model) { MistralNoticeLine() }
             if !session.draftImages.isEmpty || !session.draftAttachments.isEmpty { attachments }
             TextField("Ask anything, or describe a task…", text: $session.draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -134,10 +135,29 @@ struct ComposerView: View {
 
     private func modelMenu(compact: Bool) -> some View {
         Menu {
-            if models.installed.isEmpty {
+            if models.offered.isEmpty {
                 Text("No models installed")
             }
-            ForEach(models.installed) { m in
+            ForEach(models.offered.filter { !MistralClient.isMistral($0.name) }) { m in modelButton(m) }
+            let cloud = models.offered.filter { MistralClient.isMistral($0.name) }
+            if !cloud.isEmpty {
+                Divider()
+                Section("Mistral · cloud: the conversation is sent to Mistral") {
+                    ForEach(cloud) { m in modelButton(m) }
+                }
+            }
+            Divider()
+            Button("Manage models…") { openWindow(id: "models") }
+        } label: {
+            Label(modelLabel(compact: compact), systemImage: MistralClient.isMistral(session.model) ? "icloud" : "cpu")
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(session.model.isEmpty ? "Model for this session" : "Model: \(ModelNames.display(session.model)) (\(session.model))")
+    }
+
+    private func modelButton(_ m: OllamaModel) -> some View {
                 Button {
                     session.model = m.name
                     if let e = settings.v.modelProfiles[m.name]?.defaultEffort { session.effort = e }
@@ -147,21 +167,13 @@ struct ComposerView: View {
                     let badges = [(d?.supportsTools ?? false) ? "tools" : nil, (d?.supportsThinking ?? false) ? "reasoning" : nil,
                                   (d?.supportsVision ?? false) ? "vision" : nil].compactMap { $0 }.joined(separator: ", ")
                     let shown = ModelNames.display(m.name)
-                    Text(OpenAIClient.isRemote(m.name) && !OMLXServer.isMLX(m.name)
+                    Text(MistralClient.isMistral(m.name)
+                         ? "\(shown)   cloud\(badges.isEmpty ? "" : " · " + badges)"
+                         : OpenAIClient.isRemote(m.name) && !OMLXServer.isMLX(m.name)
                          ? "\(shown)   other server"
                          : "\(shown)   \(m.size.gigabytes)\(OMLXServer.isMLX(m.name) ? " · MLX" : "")\(badges.isEmpty ? "" : " · " + badges)")
                     if m.name == session.model { Image(systemName: "checkmark") }
                 }
-            }
-            Divider()
-            Button("Manage models…") { openWindow(id: "models") }
-        } label: {
-            Label(modelLabel(compact: compact), systemImage: "cpu")
-                .lineLimit(1)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(session.model.isEmpty ? "Model for this session" : "Model: \(ModelNames.display(session.model)) (\(session.model))")
     }
 
     private func effortMenu(compact: Bool) -> some View {

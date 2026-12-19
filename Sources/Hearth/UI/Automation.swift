@@ -44,6 +44,8 @@ import WebKit
 ///   --quit-when-done       then quit
 ///   --helper <model>       helper model for web digests, for this launch only
 ///   --openai-url <url>     OpenAI-compatible server for this launch only; its models are named openai://<id>
+///   --mistral-url <url>    Mistral API base for this launch only (tests: a mock; https, or http to localhost only);
+///                          Mistral models are named mistral://<id>; MISTRAL_API_KEY in the environment overrides the Keychain
 ///   --time-limit <s>       stop the scripted sessions after s seconds (the report then says timedOut)
 @MainActor
 enum Automation {

@@ -30,7 +30,8 @@ enum Engine {
         }
     }
 
-    static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onTool: ((_ name: String, _ chars: Int, _ path: String?) -> Void)? = nil,
+    static func stream(_ req: ChatRequest, thinkingLimit: Int? = nil, onStatus: ((String) -> Void)? = nil,
+                       onTool: ((_ name: String, _ chars: Int, _ path: String?) -> Void)? = nil,
                        onDelta: (_ content: String, _ thinking: String, _ tokens: Int) -> Void) async throws -> Completion {
         var out = Completion()
         var pendingContent = "", pendingThinking = ""
@@ -41,6 +42,7 @@ enum Engine {
         var toolChanged = false
         for try await chunk in OllamaClient.shared.chat(req) {
             try Task.checkCancellation()
+            if let status = chunk.status { onStatus?(status); continue }
             out.content += chunk.content
             out.thinking += chunk.thinking
             out.calls += chunk.toolCalls
@@ -243,6 +245,14 @@ extension Session {
     func send(_ text: String, images: [String] = [], attachments: [URL] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isBusy, !(trimmed.isEmpty && images.isEmpty && attachments.isEmpty), !model.isEmpty else { return }
+        if MistralClient.isMistral(model) {
+            // Nothing goes to Mistral while offline; the first message to it says once, in the transcript, what is sent.
+            if AppSettings.shared.v.offline { errorText = MistralClient.offlineRefusal; return }
+            if !MistralKey.isSet { errorText = MistralClient.noKey; return }
+            if !messages.contains(where: { $0.role == .assistant && $0.content == MistralClient.privacyNote }) {
+                messages.append(ChatMessage(role: .assistant, content: MistralClient.privacyNote))
+            }
+        }
         errorText = nil
         let first = !messages.contains { $0.role == .user }
         let paths = attachments.map(Engine.attachmentPath)
@@ -320,7 +330,7 @@ extension Session {
                     break
                 }
                 await compactIfNeeded(numCtx: numCtx, system: system)
-                statusText = steps == 1 && ModelStore.shared.running.contains(where: { $0.name == model }) == false ? "Loading \(model)…" : "Reading the conversation…"
+                statusText = MistralClient.isMistral(model) ? "Sending to Mistral…" : steps == 1 && ModelStore.shared.running.contains(where: { $0.name == model }) == false ? "Loading \(model)…" : "Reading the conversation…"
                 liveRequestStartedAt = Date()
                 liveToolChars = 0
                 liveLastDeltaAt = nil
@@ -331,7 +341,9 @@ extension Session {
                 var req = ChatRequest(model: model, messages: wireContext(system: system, vision: vision), tools: tools, think: think, numCtx: numCtx)
                 req.temperature = tools.isEmpty ? nil : 0.6
                 req.thinkingBudget = Engine.thinkingBudget(effort)
-                let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit, onTool: { [weak self] name, chars, path in
+                let done = try await Engine.stream(req, thinkingLimit: tools.isEmpty ? nil : Engine.thinkingLimit, onStatus: { [weak self] status in
+                    self?.statusText = status
+                }, onTool: { [weak self] name, chars, path in
                     guard let self else { return }
                     // The model is writing a tool call: say which, so a long file does not look like a stall.
                     let file = path.map { ($0 as NSString).lastPathComponent }
@@ -495,6 +507,8 @@ extension Session {
     }
 
     static func describe(_ error: Error, model: String) -> String {
+        // The Mistral client words its own errors (key, access, rate limit, network); none of them is about Ollama.
+        if MistralClient.isMistral(model) { return error.localizedDescription }
         if let u = error as? URLError, [.cannotConnectToHost, .networkConnectionLost, .timedOut, .cannotFindHost].contains(u.code) {
             return "Cannot reach the local Ollama server. Open Models to check its status."
         }

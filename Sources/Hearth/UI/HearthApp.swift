@@ -113,10 +113,11 @@ enum AppBoot {
     static func applyDefaults() {
         let store = ModelStore.shared
         let settings = AppSettings.shared
-        let installed = store.installed
+        // A cloud model is never chosen for the user: only local models are candidates.
+        let installed = store.installed.filter { !MistralClient.isMistral($0.name) }
         guard !installed.isEmpty else { return }
 
-        if settings.v.defaultModel.isEmpty || !store.isInstalled(settings.v.defaultModel) {
+        if settings.v.defaultModel.isEmpty || (!store.isInstalled(settings.v.defaultModel) && !MistralClient.isMistral(settings.v.defaultModel)) {
             let withTools = installed.filter { store.detailsByName[$0.name]?.supportsTools ?? true }
             let pool = withTools.isEmpty ? installed : withTools
             settings.v.defaultModel = pool.first { $0.name == ModelCatalog.defaultMain }?.name
@@ -132,7 +133,8 @@ enum AppBoot {
         }
         // Sessions whose model is gone (deleted, or its server is not there) continue on the default model.
         if store.isInstalled(settings.v.defaultModel) {
-            for s in SessionStore.shared.sessions where s.model.isEmpty || (!store.isInstalled(s.model) && !s.isBusy) {
+            // A Mistral session keeps its model while offline or without a key: it says why it cannot send instead.
+            for s in SessionStore.shared.sessions where s.model.isEmpty || (!store.isInstalled(s.model) && !s.isBusy && !MistralClient.isMistral(s.model)) {
                 s.model = settings.v.defaultModel
             }
         }
